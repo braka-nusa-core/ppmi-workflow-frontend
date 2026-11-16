@@ -26,6 +26,7 @@ import {
   QuotationAttachmentsPanel,
 } from '@/components/quotations/QuotationDetailPanels'
 import { CargoOverviewPanel, CargoAdjusterSurveyorPanel } from './CargoDetailPanels'
+import { CargoDocumentView } from './CargoDocumentView'
 import { QuotationWorkflowActions } from '@/components/quotations/QuotationWorkflowActions'
 import type { ApiError } from '@/types/api'
 
@@ -165,11 +166,19 @@ export function CargoQuotationDetailClient({ quotationId }: Props) {
           onActionSuccess={invalidateBoth}
         />
 
+        {/* Document-first, like the P&I detail page: the saved quotation as its paper, then the record panels. */}
+        <CargoDocumentView quotation={quotation} cargo={cargo} />
         <QuotationOverviewPanel quotation={quotation} />
         <QuotationClientPanel quotation={quotation} />
-        <CargoOverviewPanel quotation={quotation} cargo={cargo} />
         <QuotationFinancialPanel quotation={quotation} />
-        <CargoAdjusterSurveyorPanel cargo={cargo} />
+        {/* The same saved data as the document, in record form — kept so nothing that is stored is hidden. */}
+        <details className="card" data-testid="cargo-record-view">
+          <summary className="card-body cursor-pointer text-[13px] font-semibold text-[#18273a]">All saved Cargo data (record view)</summary>
+          <div className="card-body pt-0 flex flex-col gap-4">
+            <CargoOverviewPanel quotation={quotation} cargo={cargo} />
+            <CargoAdjusterSurveyorPanel cargo={cargo} />
+          </div>
+        </details>
         <QuotationSubmissionsPanel submissions={quotation.submissions} />
         <QuotationAttachmentsPanel attachments={quotation.attachments} />
 

@@ -94,6 +94,13 @@ function CreateQuotationForm() {
       defaultValues: { clientMode: 'existing' },
     })
   const clientMode = watch('clientMode')
+  // Cargo quotations are created in the Cargo workspace (own editor, preview, PDF) — never through this generic form.
+  const selectedTypeId = watch('insuranceTypeId')
+  const selectedIsCargo = insuranceTypes?.find((t) => t.id === selectedTypeId)?.code === 'CARGO'
+  useEffect(() => { if (selectedIsCargo) router.replace(ROUTES.quotations.cargoNew) }, [selectedIsCargo, router])
+  // H&M quotations are created in the H&M workspace (own editor, preview, PDF) — never through this generic form.
+  const selectedIsHm = insuranceTypes?.find((t) => t.id === selectedTypeId)?.code === 'HM'
+  useEffect(() => { if (selectedIsHm) router.replace(ROUTES.quotations.hmNew) }, [selectedIsHm, router])
   const clientPrefill = useClientPrefill(clients, (id) => {
     setValue('clientMode', 'existing')
     setValue('clientId', id, { shouldValidate: true })

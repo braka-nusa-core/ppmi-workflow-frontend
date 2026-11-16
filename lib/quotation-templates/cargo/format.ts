@@ -1,72 +1,67 @@
 // FILE: lib/quotation-templates/cargo/format.ts
-// Cargo form validation — business rules for all fields.
-// Rate handling: display as % (0-100), store as decimal (0.0000-1.0000).
+// Validation (what the backend can actually store) and display formatting for the Cargo paper.
+// Percent/amount parsing lives in decimal.ts; this file only composes it.
 
-import { z } from 'zod'
+import { parseAmount, parsePercentToFraction, trimPercentText } from './decimal'
 import type { CargoFormData } from './types'
 
-// ─── Rate conversion helpers ────────────────────────────────────
-// Backend stores rate as Decimal(15,4) — 0.0125 = 1.25%
-// Frontend displays as percentage — user types 1.25%
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
-/**
- * Convert decimal (backend) to percentage (display).
- * Example: "0.0125" → 1.25
- */
-export function decimalToPercentage(decimalStr: string | null | undefined): number | undefined {
-  if (!decimalStr) return undefined
-  const decimal = parseFloat(decimalStr)
-  if (Number.isNaN(decimal)) return undefined
-  return decimal * 100
+export const isValidDay = (s: string): boolean => {
+  if (!DAY_RE.test(s)) return false
+  const [y, m, d] = s.split('-').map(Number)
+  const dt = new Date(Date.UTC(y, m - 1, d))
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d
 }
 
-/**
- * Convert percentage (display) to decimal (backend).
- * Example: 1.25 → "0.0125"
- * IMPORTANT: Clamps to [0, 100] range (0.0000-1.0000 decimal).
- */
-export function percentageToDecimal(percentNum: number | null | undefined): string | null {
-  if (percentNum === null || percentNum === undefined) return null
-  const clamped = Math.max(0, Math.min(100, percentNum))
-  const decimal = clamped / 100
-  return decimal.toFixed(4)
+/** Field → message. Only fields the user can fix are listed. Never throws, never mutates. */
+export function cargoFieldErrors(data: Partial<CargoFormData>): Record<string, string> {
+  const e: Record<string, string> = {}
+  const rate = parsePercentToFraction(data.rate, 'Rate')
+  if (!rate.ok) e.rate = rate.error
+  if (data.brokerageVisible) {
+    const b = parsePercentToFraction(data.brokerage, 'Brokerage')
+    if (!b.ok) e.brokerage = b.error
+    else if (b.value === undefined) e.brokerage = 'Enter the brokerage percentage, or switch the brokerage line off.'
+  }
+  const sum = parseAmount(data.sumInsured, 'Sum insured')
+  if (!sum.ok) e.sumInsured = sum.error
+  const cur = (data.sumInsuredCurrency ?? '').trim()
+  if (cur !== '' && !/^[A-Za-z]{3}$/.test(cur)) e.sumInsuredCurrency = 'Currency must be a 3-letter code such as USD or IDR.'
+  for (const f of ['quotationDate', 'etd', 'eta'] as const) {
+    const v = data[f] ?? ''
+    if (v !== '' && !isValidDay(v)) e[f] = 'Enter a valid date.'
+  }
+  if (!e.etd && !e.eta && data.etd && data.eta && data.eta < data.etd) e.eta = 'ETA is earlier than ETD.'
+  const empty = (data.clauses ?? []).filter((c) => c.selected && c.text.trim() === '')
+  if (empty.length) e.clauses = `${empty.length} selected clause${empty.length > 1 ? 's have' : ' has'} no wording — enter text or remove ${empty.length > 1 ? 'them' : 'it'}.`
+  return e
 }
 
-// ─── Zod schema ────────────────────────────────────────────────
+/** Messages for the workspace's error list (it gates PDF generation on this being empty). */
+export const validateCargoData = (data: CargoFormData): string[] => Object.values(cargoFieldErrors(data))
 
-const cargoValidationSchema = z.object({
-  quotationNumber: z.string().optional(),
-  quotationDate: z.union([z.date(), z.string()]).optional(),
-  recipient: z.string().optional(),
-  attentionTo: z.string().optional(),
-  insured: z.string().optional(),
-  insuredAddress: z.string().optional(),
-  sumInsured: z.number().positive('Sum insured must be positive').optional(),
-  sumInsuredCurrency: z.string().optional(),
-  // rate stored as percentage in form (0-100), converted on save
-  rate: z.number().min(0, 'Rate must be 0 or higher').max(100, 'Rate cannot exceed 100%').optional(),
-  deductible: z.number().min(0, 'Deductible must be 0 or higher').optional(),
-  deductibleText: z.string().optional(),
-  deductibleBasis: z.string().optional(),
-  brokerage: z.number().min(0, 'Brokerage must be 0 or higher').max(100, 'Brokerage cannot exceed 100%').optional(),
-  interestInsured: z.string().optional(),
-  voyageFrom: z.string().optional(),
-  voyageTo: z.string().optional(),
-  etd: z.union([z.date(), z.string()]).optional(),
-  eta: z.union([z.date(), z.string()]).optional(),
-  conveyance: z.string().optional(),
-  instituteCargoClause: z.enum(['INSTITUTE_CARGO_A', 'INSTITUTE_CARGO_B', 'INSTITUTE_CARGO_C', 'INSTITUTE_BULK_OIL', 'INSTITUTE_COAL', 'INSTITUTE_CARGO_AIR']).optional(),
-  confirmedAcceptedBy: z.string().optional(),
-  selectedTerms: z.array(z.unknown()).optional(),
-  additionalClauses: z.array(z.unknown()).optional(),
-})
+// ─── display ───
 
-/**
- * Validate Cargo form data.
- * Returns array of error messages (empty = valid).
- */
-export function validateCargoData(data: CargoFormData): string[] {
-  const result = cargoValidationSchema.safeParse(data)
-  if (result.success) return []
-  return result.error.errors.map((err) => `${err.path.join('.')}: ${err.message}`)
+/** 2026-11-12 → "12 November 2026". Pure string handling (no Date/time-zone involved). */
+export function formatLongDate(day: string | null | undefined): string {
+  if (!day || !isValidDay(day)) return ''
+  const [y, m, d] = day.split('-').map(Number)
+  return `${d} ${MONTHS[m - 1]} ${y}`
+}
+
+/** "1250000.5" → "1,250,000.50". Falls back to the raw text if it is not a valid amount. */
+export function formatAmount(text: string): string {
+  const p = parseAmount(text)
+  if (!p.ok || p.value === undefined) return text.trim()
+  const [int, frac = ''] = p.text.split('.')
+  return `${int.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${frac.padEnd(2, '0')}`
+}
+
+/** "1.25" → "1.25%", "20.00" → "20%". Invalid text is shown as typed so the preview never hides what the user entered. */
+export function formatPercent(text: string): string {
+  const p = parsePercentToFraction(text)
+  if (!p.ok) return `${text.trim()}%`
+  return p.value === undefined ? '' : `${trimPercentText(p.text)}%`
 }

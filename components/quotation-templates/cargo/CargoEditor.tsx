@@ -1,355 +1,133 @@
 // FILE: components/quotation-templates/cargo/CargoEditor.tsx
-// Cargo form editor — left panel in TemplateWorkspace.
+// Cargo editor (left pane of TemplateWorkspace). Same visual pattern as the P&I editors: a stack of cards (header +
+// body), label-left / input-right rows, fixed paper wording shown as locked read-only rows. Sections follow the paper
+// top-to-bottom; `data-sync` keys match the preview's `data-preview-section` so focusing a field scrolls the document.
 
 'use client'
 
-import type { UseFormReturn } from 'react-hook-form'
-import type { CargoFormData, CargoTemplate } from '@/lib/quotation-templates/cargo/types'
-import { Input, Textarea, Select } from '@/components/ui/Input'
-import { CurrencyInput } from '@/components/form/CurrencyInput'
+import { Lock } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { useWatch, type UseFormReturn } from 'react-hook-form'
+import { INSURED_SUFFIX } from '@/lib/quotation-templates/cargo/buildDocument'
+import { DEFAULT_BROKERAGE_PERCENT } from '@/lib/quotation-templates/cargo/fixtures'
+import { cargoFieldErrors } from '@/lib/quotation-templates/cargo/format'
+import type { CargoFormData, CargoInstituteClause, CargoTemplate } from '@/lib/quotation-templates/cargo/types'
 import { CargoClauseSelector } from './CargoClauseSelector'
 
-interface CargoEditorProps {
-  template: CargoTemplate
-  form: UseFormReturn<CargoFormData>
+/** One editor row: paper label (+ the printed paper caption underneath) on the left, input on the right. */
+function Row({ sync, label, caption, locked, hint, error, children }: { sync?: string; label?: string; caption?: string; locked?: boolean; hint?: string; error?: string; children: ReactNode }) {
+  return (
+    <div data-sync={sync} className="grid grid-cols-[210px_1fr] gap-3 py-2 border-b border-gray-100 last:border-0">
+      <div className="text-xs font-semibold italic text-gray-700 leading-snug">
+        {label}
+        {(caption || locked) && (
+          <div className="not-italic font-normal text-[10px] text-gray-400 flex items-center gap-1 mt-0.5">
+            {locked && <Lock size={9} aria-hidden />} {caption}{locked ? ' · standard wording' : ''}
+          </div>
+        )}
+      </div>
+      <div className="min-w-0">
+        {children}
+        {hint && !error && <p className="text-[11px] text-gray-500 mt-0.5">{hint}</p>}
+        {error && <p className="text-[11px] text-[#8c1f1f] mt-0.5">{error}</p>}
+      </div>
+    </div>
+  )
 }
 
-/**
- * Cargo quotation editor — 18 fields across 6 sections.
- * Section 1: Header (quotationNumber, quotationDate, recipient, attentionTo)
- * Section 2: Insurance Details (insured, insuredAddress, sumInsured, rate, deductible, brokerage)
- * Section 3: Cargo Details (interestInsured, voyage, ETD/ETA, conveyance)
- * Section 4: Main Clause (6 radio options)
- * Section 5: Additional Clauses (39 checkboxes + search)
- * Section 6: Signature (confirmedAcceptedBy)
- */
-export function CargoEditor({ template, form }: CargoEditorProps) {
-  const { register, formState: { errors }, watch, setValue } = form
+const Protected = ({ children }: { children: ReactNode }) => (
+  <div aria-readonly="true" className="rounded border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs text-gray-700 select-text">{children}</div>
+)
 
-  const sumInsuredCurrency = watch('sumInsuredCurrency') || 'USD'
+const Card = ({ title, note, sync, children }: { title: string; note?: string; sync: string; children: ReactNode }) => (
+  <section className="card" data-sync={sync}>
+    <div className="card-header">
+      <div>
+        <h3 className="text-sm font-semibold text-gray-800">{title}</h3>
+        {note && <p className="text-[11px] text-gray-500 mt-0.5">{note}</p>}
+      </div>
+    </div>
+    <div className="card-body">{children}</div>
+  </section>
+)
+
+export function CargoEditor({ template, form }: { template: CargoTemplate; form: UseFormReturn<CargoFormData> }) {
+  const { register, setValue, control } = form
+  const v = useWatch({ control }) as CargoFormData
+  const err = cargoFieldErrors(v)
+  const set = <K extends keyof CargoFormData>(k: K, val: CargoFormData[K]) => setValue(k as never, val as never, { shouldDirty: true, shouldValidate: false })
+  const cls = (e?: string) => `form-input ${e ? 'error' : ''}`
 
   return (
-    <div className="space-y-8 p-6">
-      {/* Section 1: Header */}
-      <section className="space-y-4">
-        <h2 className="text-base font-semibold text-[#0d2847] border-b border-[#e2e8f0] pb-2">
-          Informasi Umum
-        </h2>
-        
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label htmlFor="quotationNumber" className="block text-sm font-medium text-[#0d2847] mb-1.5">
-              Nomor Quotation
-            </label>
-            <Input
-              id="quotationNumber"
-              {...register('quotationNumber')}
-              error={!!errors.quotationNumber}
-              placeholder="Auto-generated"
-              disabled
-              className="bg-gray-50"
-            />
-          </div>
+    <div className="space-y-4">
+      <Card title="Quotation slip" sync="toAttn">
+        <Row label="Quotation No." caption="No" hint="Assigned by the system when the quotation is first saved.">
+          <input className="form-input bg-gray-50" aria-label="Quotation No." {...register('quotationNumber')} readOnly placeholder="Generated on save" />
+        </Row>
+        <Row label="Date" caption="Date" error={err.quotationDate}><input type="date" className={`${cls(err.quotationDate)} w-44`} aria-label="Date" {...register('quotationDate')} /></Row>
+        <Row label="To" caption="To"><input className="form-input" aria-label="To" {...register('recipient')} /></Row>
+        <Row label="Attn" caption="Attn"><input className="form-input" aria-label="Attn" {...register('attentionTo')} /></Row>
+      </Card>
 
-          <div>
-            <label htmlFor="quotationDate" className="block text-sm font-medium text-[#0d2847] mb-1.5">
-              Tanggal Quotation
-            </label>
-            <Input
-              id="quotationDate"
-              type="date"
-              {...register('quotationDate')}
-              error={!!errors.quotationDate}
-            />
+      <Card title="Insurance information" sync="info">
+        <Row label="Type insurance" caption="TYPE INSURANCE" locked><Protected>Marine Cargo Insurance</Protected></Row>
+        <Row label="The Insured" caption="THE INSURED">
+          <input className="form-input" aria-label="The Insured" {...register('insured')} />
+          <p className="text-[11px] text-gray-500 mt-1">Printed followed by “{INSURED_SUFFIX}”.</p>
+        </Row>
+        <Row label="Address" caption="ADDRESS"><textarea className="form-input" rows={2} aria-label="Address" {...register('insuredAddress')} /></Row>
+        <Row label="Interest Insured" caption="INTEREST INSURED"><textarea className="form-input" rows={2} aria-label="Interest Insured" {...register('interestInsured')} /></Row>
+        <Row label="Sum Insured" caption="SUM INSURED" error={err.sumInsured ?? err.sumInsuredCurrency} hint="Plain number, up to 2 decimals (e.g. 1250000.50).">
+          <div className="flex items-start gap-2">
+            <input className={`${cls(err.sumInsuredCurrency)} w-20 uppercase`} maxLength={3} aria-label="Currency" {...register('sumInsuredCurrency')} />
+            <input className={`${cls(err.sumInsured)} text-right`} inputMode="decimal" aria-label="Sum insured amount" {...register('sumInsured')} />
           </div>
+        </Row>
+        <Row label="Voyage — From (area)" caption="VOYAGE · FROM"><input className="form-input" aria-label="Voyage from" {...register('voyageFrom')} /></Row>
+        <Row label="Voyage — To (area)" caption="VOYAGE · TO"><input className="form-input" aria-label="Voyage to" {...register('voyageTo')} /></Row>
+        <Row label="ETD" caption="SAILING DATE · ETD" error={err.etd}><input type="date" className={`${cls(err.etd)} w-44`} aria-label="ETD" {...register('etd')} /></Row>
+        <Row label="ETA" caption="SAILING DATE · ETA" error={err.eta}><input type="date" className={`${cls(err.eta)} w-44`} aria-label="ETA" {...register('eta')} /></Row>
+        <Row label="Conveyance" caption="CONVEYANCE"><input className="form-input" aria-label="Conveyance" {...register('conveyance')} /></Row>
+        <Row label="Rate (%)" caption="Rate" error={err.rate} hint="Percent with up to 2 decimals, e.g. 0.75 or 1.25.">
+          <div className="w-44"><input className={`${cls(err.rate)} text-right`} inputMode="decimal" aria-label="Rate (%)" {...register('rate')} /></div>
+        </Row>
+        <Row label="Deductible" caption="Deductible" hint="Printed as typed, e.g. “1% of claim amount”."><input className="form-input" aria-label="Deductible" {...register('deductibleText')} /></Row>
+      </Card>
+
+      <Card title="Terms & conditions" sync="terms" note="Choose one Institute Cargo Clause (required before submitting), then the additional clauses that print under it.">
+        <Row label="Institute Cargo Clause" caption="TERMS & CONDITIONS">
+          <fieldset className="space-y-1.5">
+            <legend className="sr-only">Institute Cargo Clause</legend>
+            {template.mainClauses.map((m) => (
+              <label key={m.code} className="flex items-center gap-2 text-xs">
+                <input type="radio" name="cargo-main-clause" checked={v.instituteCargoClause === m.code} onChange={() => set('instituteCargoClause', m.code as CargoInstituteClause)} />
+                {m.label}
+              </label>
+            ))}
+          </fieldset>
+        </Row>
+        <div className="py-2">
+          <div className="text-xs font-semibold italic text-gray-700 mb-1.5">Additional clauses <span className="not-italic font-normal text-[10px] text-gray-400">list · removable / editable</span></div>
+          <CargoClauseSelector catalog={template.additionalClauses} items={v.clauses ?? []} onChange={(next) => set('clauses', next)} error={err.clauses} />
         </div>
+      </Card>
 
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label htmlFor="recipient" className="block text-sm font-medium text-[#0d2847] mb-1.5">
-              Kepada (To)
-            </label>
-            <Input
-              id="recipient"
-              {...register('recipient')}
-              error={!!errors.recipient}
-              placeholder="Nama perusahaan atau person"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="attentionTo" className="block text-sm font-medium text-[#0d2847] mb-1.5">
-              Attn
-            </label>
-            <Input
-              id="attentionTo"
-              {...register('attentionTo')}
-              error={!!errors.attentionTo}
-              placeholder="Nama contact person"
-            />
-          </div>
-        </div>
-      </section>
-
-      {/* Section 2: Insurance Details */}
-      <section className="space-y-4">
-        <h2 className="text-base font-semibold text-[#0d2847] border-b border-[#e2e8f0] pb-2">
-          Detail Asuransi
-        </h2>
-
-        <div>
-          <label htmlFor="insured" className="block text-sm font-medium text-[#0d2847] mb-1.5">
-            The Insured
+      <Card title="Brokerage, insurance line & confirmation" sync="brokerage">
+        <Row label="Brokerage" caption="Brokerage" sync="brokerage" error={err.brokerage}>
+          <label className="flex items-center gap-2 text-xs mb-1.5">
+            <input type="checkbox" checked={Boolean(v.brokerageVisible)} onChange={(e) => { set('brokerageVisible', e.target.checked); if (e.target.checked && !v.brokerage?.trim()) set('brokerage', DEFAULT_BROKERAGE_PERCENT) }} />
+            Print the Brokerage line (“… (Exclude VAT)”)
           </label>
-          <Input
-            id="insured"
-            {...register('insured')}
-            error={!!errors.insured}
-            placeholder="Nama tertanggung"
-          />
-        </div>
-
-        <div>
-          <label htmlFor="insuredAddress" className="block text-sm font-medium text-[#0d2847] mb-1.5">
-            Alamat Tertanggung
-          </label>
-          <Textarea
-            id="insuredAddress"
-            {...register('insuredAddress')}
-            error={!!errors.insuredAddress}
-            placeholder="Alamat lengkap"
-            rows={3}
-          />
-        </div>
-
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label htmlFor="sumInsuredCurrency" className="block text-sm font-medium text-[#0d2847] mb-1.5">
-              Mata Uang
-            </label>
-            <Select
-              id="sumInsuredCurrency"
-              {...register('sumInsuredCurrency')}
-              error={!!errors.sumInsuredCurrency}
-              options={[
-                { value: 'USD', label: 'USD' },
-                { value: 'IDR', label: 'IDR' },
-              ]}
-            />
-          </div>
-
-          <div>
-            <label htmlFor="sumInsured" className="block text-sm font-medium text-[#0d2847] mb-1.5">
-              Sum Insured
-            </label>
-            <CurrencyInput
-              id="sumInsured"
-              value={watch('sumInsured') as number || 0}
-              onChange={(value) => setValue('sumInsured', value as any)}
-              error={!!errors.sumInsured}
-              currency={sumInsuredCurrency as 'USD' | 'IDR'}
-              placeholder={sumInsuredCurrency === 'IDR' ? '0' : '0.00'}
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label htmlFor="rate" className="block text-sm font-medium text-[#0d2847] mb-1.5">
-              Rate (%)
-            </label>
-            <Input
-              id="rate"
-              type="number"
-              step="0.0001"
-              {...register('rate', { valueAsNumber: true })}
-              error={!!errors.rate}
-              placeholder="0.0000"
-            />
-            <p className="text-xs text-[#64748b] mt-1">
-              Masukkan sebagai persentase (contoh: 1.25 untuk 1.25%)
-            </p>
-          </div>
-
-          <div>
-            <label htmlFor="brokerage" className="block text-sm font-medium text-[#0d2847] mb-1.5">
-              Brokerage (%)
-            </label>
-            <Input
-              id="brokerage"
-              type="number"
-              step="0.01"
-              {...register('brokerage', { valueAsNumber: true })}
-              error={!!errors.brokerage}
-              placeholder="0.00"
-            />
-          </div>
-        </div>
-
-        <div>
-          <label htmlFor="deductible" className="block text-sm font-medium text-[#0d2847] mb-1.5">
-            Deductible
-          </label>
-          <Input
-            id="deductible"
-            type="number"
-            {...register('deductible', { valueAsNumber: true })}
-            error={!!errors.deductible}
-            placeholder="0"
-          />
-        </div>
-
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label htmlFor="deductibleText" className="block text-sm font-medium text-[#0d2847] mb-1.5">
-              Deductible Text
-            </label>
-            <Input
-              id="deductibleText"
-              {...register('deductibleText')}
-              error={!!errors.deductibleText}
-              placeholder="Keterangan deductible"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="deductibleBasis" className="block text-sm font-medium text-[#0d2847] mb-1.5">
-              Deductible Basis
-            </label>
-            <Input
-              id="deductibleBasis"
-              {...register('deductibleBasis')}
-              error={!!errors.deductibleBasis}
-              placeholder="Each and every loss"
-            />
-          </div>
-        </div>
-      </section>
-
-      {/* Section 3: Cargo Details */}
-      <section className="space-y-4">
-        <h2 className="text-base font-semibold text-[#0d2847] border-b border-[#e2e8f0] pb-2">
-          Detail Kargo
-        </h2>
-
-        <div>
-          <label htmlFor="interestInsured" className="block text-sm font-medium text-[#0d2847] mb-1.5">
-            Interest Insured
-          </label>
-          <Input
-            id="interestInsured"
-            {...register('interestInsured')}
-            error={!!errors.interestInsured}
-            placeholder="Jenis barang yang diasuransikan"
-          />
-        </div>
-
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label htmlFor="voyageFrom" className="block text-sm font-medium text-[#0d2847] mb-1.5">
-              Voyage From
-            </label>
-            <Input
-              id="voyageFrom"
-              {...register('voyageFrom')}
-              error={!!errors.voyageFrom}
-              placeholder="Pelabuhan asal"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="voyageTo" className="block text-sm font-medium text-[#0d2847] mb-1.5">
-              Voyage To
-            </label>
-            <Input
-              id="voyageTo"
-              {...register('voyageTo')}
-              error={!!errors.voyageTo}
-              placeholder="Pelabuhan tujuan"
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label htmlFor="etd" className="block text-sm font-medium text-[#0d2847] mb-1.5">
-              ETD (Estimated Time of Departure)
-            </label>
-            <Input
-              id="etd"
-              type="date"
-              {...register('etd')}
-              error={!!errors.etd}
-            />
-          </div>
-
-          <div>
-            <label htmlFor="eta" className="block text-sm font-medium text-[#0d2847] mb-1.5">
-              ETA (Estimated Time of Arrival)
-            </label>
-            <Input
-              id="eta"
-              type="date"
-              {...register('eta')}
-              error={!!errors.eta}
-            />
-          </div>
-        </div>
-
-        <div>
-          <label htmlFor="conveyance" className="block text-sm font-medium text-[#0d2847] mb-1.5">
-            Conveyance
-          </label>
-          <Input
-            id="conveyance"
-            {...register('conveyance')}
-            error={!!errors.conveyance}
-            placeholder="Nama kapal/pesawat/kendaraan"
-          />
-        </div>
-      </section>
-
-      {/* Section 4 & 5: Clauses */}
-      <section className="space-y-4">
-        <h2 className="text-base font-semibold text-[#0d2847] border-b border-[#e2e8f0] pb-2">
-          Klausul Asuransi
-        </h2>
-        <CargoClauseSelector
-          mainClauses={template.mainClauses as any}
-          additionalClauses={template.additionalClauses as any}
-          value={{
-            mainClause: watch('instituteCargoClause'),
-            additionalClauses: watch('additionalClauses')?.map((c: any) => c.code) || [],
-          }}
-          onChange={(value) => {
-            if (value.mainClause !== undefined) {
-              setValue('instituteCargoClause', value.mainClause as any)
-            }
-            if (value.additionalClauses !== undefined) {
-              setValue('additionalClauses', value.additionalClauses.map((code) => ({ code })) as any)
-            }
-          }}
-        />
-      </section>
-
-      {/* Section 6: Signature */}
-      <section className="space-y-4">
-        <h2 className="text-base font-semibold text-[#0d2847] border-b border-[#e2e8f0] pb-2">
-          Konfirmasi
-        </h2>
-
-        <div>
-          <label htmlFor="confirmedAcceptedBy" className="block text-sm font-medium text-[#0d2847] mb-1.5">
-            Confirmed / Accepted By
-          </label>
-          <Input
-            id="confirmedAcceptedBy"
-            {...register('confirmedAcceptedBy')}
-            error={!!errors.confirmedAcceptedBy}
-            placeholder="Nama penandatangan"
-          />
-        </div>
-      </section>
+          {v.brokerageVisible && <div className="flex items-center gap-2"><div className="w-32"><input className={`${cls(err.brokerage)} text-right`} inputMode="decimal" aria-label="Brokerage (%)" {...register('brokerage')} /></div><span className="text-xs text-gray-600">% (Exclude VAT)</span></div>}
+        </Row>
+        <Row label="Insurance line (optional)" caption="Insurance" sync="insurance" hint="Printed as “Insurance …” above CONFIRMATION. Leave empty to omit.">
+          <input className="form-input" aria-label="Insurance line" {...register('insuranceLabelValue')} />
+        </Row>
+        <Row label="Confirmed & Accepted by (customer name)" caption="CONFIRMATION" sync="confirmation" hint="Leave empty to print the blank signature line.">
+          <input className="form-input" aria-label="Confirmed and accepted by" {...register('confirmedAcceptedBy')} />
+        </Row>
+        <Row label="Signed for PPMI by" caption="CONFIRMATION" sync="confirmation" locked><Protected>{template.signatory}</Protected></Row>
+      </Card>
     </div>
   )
 }

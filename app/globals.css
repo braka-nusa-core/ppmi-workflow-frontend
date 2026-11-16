@@ -342,3 +342,8 @@
     padding: 8px 10px;
   }
 }
+
+/* Carlito (SIL OFL, metric-compatible with Calibri) — the Cargo quotation slip is set in Calibri; used by the
+   Cargo document preview. The same files are embedded by the Cargo PDF renderer. */
+@font-face { font-family: 'Carlito'; src: url('/pdf-assets/fonts/Carlito-Regular.ttf') format('truetype'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Carlito'; src: url('/pdf-assets/fonts/Carlito-Bold.ttf') format('truetype'); font-weight: 700; font-style: normal; font-display: swap; }

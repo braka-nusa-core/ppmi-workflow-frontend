@@ -33,7 +33,15 @@ export function QuotationEditClient({ id }: Props) {
   const isPni = Boolean(pniProbe.data)
   useEffect(() => { if (isPni) router.replace(ROUTES.quotations.pniEdit(id)) }, [isPni, id, router])
 
-  if (authLoading || isLoading || (maybePni && pniProbe.isLoading) || isPni) {
+  // A Cargo quotation (recognised from the quotation itself) opens in the Cargo template workspace, never in this generic form.
+  const isCargo = quotation?.cargoQuotation != null
+  useEffect(() => { if (isCargo) router.replace(ROUTES.quotations.cargoEdit(id)) }, [isCargo, id, router])
+
+  // Likewise an H&M quotation opens in the H&M template workspace, never in this generic form.
+  const isHm = quotation?.hmQuotation != null
+  useEffect(() => { if (isHm) router.replace(ROUTES.quotations.hmEdit(id)) }, [isHm, id, router])
+
+  if (authLoading || isLoading || (maybePni && pniProbe.isLoading) || isPni || isCargo || isHm) {
     return (
       <div className="page-container">
         <PageSpinner label="Loading quotation…" />

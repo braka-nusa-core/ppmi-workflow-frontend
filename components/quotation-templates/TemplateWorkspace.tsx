@@ -78,6 +78,7 @@ export function TemplateWorkspace<TData extends FieldValues, TTemplate extends {
   const [warning, setWarning] = useState<string | null>(null)
   const backend = repo.persistence === 'backend'
   const [view, setView] = useState<View>('edit')
+  const [saving, setSaving] = useState(false)
   const [busy, setBusy] = useState(false)
   const [pdfError, setPdfError] = useState<string | null>(null)
   const [pdf, setPdf] = useState<{ url: string; key: string } | null>(null)
@@ -215,7 +216,8 @@ export function TemplateWorkspace<TData extends FieldValues, TTemplate extends {
   }, [dirty])
 
   const save = async () => {
-    if (!template || !current) return
+    if (!template || !current || saving) return // one save at a time: a second click/Enter while saving is ignored
+    setSaving(true)
     setActionError(null); setWarning(null)
     const data = form.getValues() as TData
     try {
@@ -228,7 +230,7 @@ export function TemplateWorkspace<TData extends FieldValues, TTemplate extends {
       onSaved?.(rec)
     } catch (e) {
       setActionError(e instanceof Error ? e.message : String(e))
-    }
+    } finally { setSaving(false) }
   }
 
   const doc = useMemo(() => (template ? m.buildDocument(template, values) : null), [template, values, m])
@@ -291,7 +293,7 @@ export function TemplateWorkspace<TData extends FieldValues, TTemplate extends {
           {saved.map((s) => <option key={s.id} value={s.id}>{m.savedLabel(s.data)}</option>)}
         </select>
         <Button type="button" onClick={() => { if (!form.formState.isDirty || window.confirm('Discard unsaved changes?')) { void startNew(); onNew?.() } }}>New blank</Button>
-        <Button type="button" variant="primary" icon={<Save size={14} />} onClick={() => void save()} disabled={!template}>{backend ? (current?.id ? 'Save changes' : 'Save quotation') : 'Save draft (mock)'}</Button>
+        <Button type="button" variant="primary" icon={<Save size={14} />} onClick={() => void save()} loading={saving} disabled={!template || saving}>{backend ? (current?.id ? 'Save changes' : 'Save quotation') : 'Save draft (mock)'}</Button>
         <span className={`text-[11px] ${dirty ? 'text-[#8c6d1f] font-semibold' : 'text-gray-400'}`} data-testid="save-state" role="status">{dirty ? 'Unsaved changes' : current?.id ? 'All changes saved' : 'Not saved yet'}</span>
         <Button type="button" size="sm" icon={<FileText size={12} />} onClick={() => void previewPdf()} loading={busy} disabled={!doc || errors.length > 0}>Generate PDF preview</Button>
         <Button type="button" size="sm" variant="primary" icon={<Download size={12} />} onClick={() => void exportPdf()} loading={busy} disabled={!doc || errors.length > 0}>Export PDF</Button>

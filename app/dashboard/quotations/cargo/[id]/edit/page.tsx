@@ -1,11 +1,22 @@
 // FILE: app/dashboard/quotations/cargo/[id]/edit/page.tsx
-// Cargo edit quotation entry — edit saved quotation.
-
+// ACTIVE Cargo edit route (ROUTES.quotations.cargoEdit): opened from the Cargo quotation detail page, and by the
+// generic /quotations/:id/edit entry for Cargo quotations. Saving PATCHes this quotation.
+import type { Metadata } from 'next'
+import { PageHeader } from '@/components/layout/PageHeader'
+import { CargoQuotationClient } from '@/components/quotation-templates/cargo/CargoQuotationClient'
 import { ROUTES } from '@/config/routes'
-import { redirect } from 'next/navigation'
 
-export default function CargoEditPage() {
-  // ponytail: Phase 2B implements backend repository to fetch quotation and validate edit access
-  // For now, redirect to new page — real edit requires backend integration
-  redirect(ROUTES.quotations.cargoNew)
+export const metadata: Metadata = { title: 'Edit Cargo Quotation | PPMI Flow' }
+
+export default function CargoEditPage({ params }: { params: { id: string } }) {
+  return (
+    <div className="page-container">
+      <PageHeader
+        title="Edit Cargo Quotation"
+        description="Edit the saved quotation on the official PPMI paper. Changes update this quotation; the live preview and PDF follow your edits."
+        breadcrumbs={[{ label: 'Quotations', href: ROUTES.quotations.list }, { label: 'Quotation', href: ROUTES.quotations.detail(params.id) }, { label: 'Edit' }]}
+      />
+      <CargoQuotationClient initialId={params.id} />
+    </div>
+  )
 }

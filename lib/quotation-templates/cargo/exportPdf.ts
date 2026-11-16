@@ -1,15 +1,13 @@
 // FILE: lib/quotation-templates/cargo/exportPdf.ts
-// Cargo PDF export — stub until Phase 2B implements react-pdf rendering.
+// Browser-side Cargo PDF generation; @react-pdf/renderer is loaded lazily (same pattern as Eagle / MSIG).
 
+import { DEFAULT_PDF_ASSET_BASE } from '../shared/pdf'
 import type { CargoDocument } from './types'
 
-/**
- * Export Cargo document to PDF blob.
- * STUB: Returns empty PDF until Phase 2B implements react-pdf rendering.
- * Real implementation uses @react-pdf/renderer with CargoPdfDocument component.
- */
-export async function renderCargoPdfBlob(_document: CargoDocument): Promise<Blob> {
-  // ponytail: Phase 2B implements CargoPdfDocument with react-pdf rendering
-  // Will render 3-page PDF matching official Cargo paper structure
-  return new Blob(['PDF export not implemented'], { type: 'application/pdf' })
+export async function renderCargoPdfBlob(document: CargoDocument, assetBase: string = DEFAULT_PDF_ASSET_BASE): Promise<Blob> {
+  const [{ pdf }, { createCargoPdfElement }] = await Promise.all([
+    import('@react-pdf/renderer'),
+    import('@/components/quotation-templates/cargo/CargoPdfDocument'),
+  ])
+  return pdf(createCargoPdfElement(document, assetBase)).toBlob()
 }

@@ -26,6 +26,7 @@ import {
   QuotationAttachmentsPanel,
 } from '@/components/quotations/QuotationDetailPanels'
 import { HmOverviewPanel, HmInstallmentsPanel, HmAdjusterSurveyorPanel } from './HmDetailPanels'
+import { HmDocumentView } from './HmDocumentView'
 import { QuotationWorkflowActions } from '@/components/quotations/QuotationWorkflowActions'
 import type { ApiError } from '@/types/api'
 
@@ -165,12 +166,20 @@ export function HmQuotationDetailClient({ quotationId }: Props) {
           onActionSuccess={invalidateBoth}
         />
 
+        {/* Document-first, like the P&I detail page: the saved quotation as its paper, then the record panels. */}
+        <HmDocumentView quotation={quotation} hm={hm} />
         <QuotationOverviewPanel quotation={quotation} />
         <QuotationClientPanel quotation={quotation} />
-        <HmOverviewPanel quotation={quotation} hm={hm} />
         <QuotationFinancialPanel quotation={quotation} />
-        <HmInstallmentsPanel hm={hm} />
-        <HmAdjusterSurveyorPanel hm={hm} />
+        {/* The same saved data as the document, in record form — kept so nothing that is stored is hidden. */}
+        <details className="card" data-testid="hm-record-view">
+          <summary className="card-body cursor-pointer text-[13px] font-semibold text-[#18273a]">All saved H&amp;M data (record view)</summary>
+          <div className="card-body pt-0 flex flex-col gap-4">
+            <HmOverviewPanel quotation={quotation} hm={hm} />
+            <HmInstallmentsPanel hm={hm} />
+            <HmAdjusterSurveyorPanel hm={hm} />
+          </div>
+        </details>
         <QuotationSubmissionsPanel submissions={quotation.submissions} />
         <QuotationAttachmentsPanel attachments={quotation.attachments} />
 
