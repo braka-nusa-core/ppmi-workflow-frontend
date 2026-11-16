@@ -7,8 +7,7 @@ import { UserCheck } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { BaseModal } from '@/components/modal/BaseModal'
 import { useAuth } from '@/context/AuthContext'
-import { ROUTES } from '@/config/routes'
-import { CLIENT_ID_PARAM } from '@/hooks/useClientPrefill'
+import { buildExistingClientHref, getExistingClientRouteOptions } from '@/lib/clients/existingClientRoutes'
 import type { DirectoryClient } from '@/types/clientDirectory'
 
 /**
@@ -24,17 +23,13 @@ export function UseExistingClientButton({ client, size = 'sm' }: { client: Pick<
   if (!can('quotation', 'create') || !can('client', 'read')) return null
 
   const go = (base: string) => {
-    router.push(`${base}?${CLIENT_ID_PARAM}=${encodeURIComponent(client.id)}`)
+    router.push(buildExistingClientHref(base, client.id))
   }
   // Same department rule as the Quotations list ("New Quotation"): a P&I user starts the P&I form
   // (the generic form cannot hold a P&I quotation's vessels/blocks), other technical users keep the
   // generic form, and only a superadmin — who may use either — is asked to choose.
   const department = technicalDepartment()
-  const canPni = Boolean(user?.isSuperAdmin) || department === 'P&I'
-  const options = [
-    ...(department === 'P&I' ? [] : [{ label: 'Quotation (H&M / Cargo / generic)', base: ROUTES.quotations.new }]),
-    ...(canPni ? [{ label: 'P&I Quotation', base: ROUTES.quotations.pniNew }] : []),
-  ]
+  const options = getExistingClientRouteOptions(department, Boolean(user?.isSuperAdmin))
 
   return (
     <>

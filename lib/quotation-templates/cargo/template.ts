@@ -28,7 +28,7 @@ export const CARGO_TEMPLATE: CargoTemplate = {
     },
     { heading: 'Mail', lines: [[{ text: 'info@pandiproteksimarine.co.id' }], [{ text: 'www.pandiproteksi.com' }]] },
   ],
-  // The official PPMI artwork has not been supplied. Set `logoSrc` / `shipSrc` (a URL or data URI) to replace the
-  // neutral placeholders in BOTH the preview and the PDF.
-  branding: {},
+  // PPMI logo: same artwork as the H&M letterhead (cropped from /pdf-assets/hm-letterhead.jpg), also used by the P&I papers.
+  // Drawn in the logo box of layout.ts in BOTH the preview and the PDF. The footer text stays template-driven (no ship here).
+  branding: { logoSrc: '/pdf-assets/ppmi-header.png' },
 }

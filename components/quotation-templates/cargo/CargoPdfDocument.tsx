@@ -5,19 +5,13 @@
 
 import React from 'react'
 import type { DocumentProps } from '@react-pdf/renderer'
-import { Document, Font, Image, Page, StyleSheet, Text, View } from '@react-pdf/renderer'
+import { Document, Image, Page, StyleSheet, Text, View } from '@react-pdf/renderer'
+import { PDF_FONT_FAMILY, registerPdfFonts } from '@/components/quotation-templates/shared/pdfFonts'
 import { CARGO_PAGE as P, CARGO_SP as SP } from '@/lib/quotation-templates/cargo/layout'
 import type { CargoBlock, CargoDocument } from '@/lib/quotation-templates/cargo/types'
 
-export const CARGO_PDF_FAMILY = 'Carlito' // SIL-OFL, metric-compatible with the paper's Calibri
-
-let registeredBase: string | null = null
-export function registerCargoPdfFonts(assetBase: string): void {
-  if (registeredBase === assetBase) return
-  Font.register({ family: CARGO_PDF_FAMILY, fonts: [{ src: `${assetBase}/fonts/Carlito-Regular.ttf`, fontWeight: 400 }, { src: `${assetBase}/fonts/Carlito-Bold.ttf`, fontWeight: 700 }] })
-  Font.registerHyphenationCallback((word) => [word]) // never alter wording
-  registeredBase = assetBase
-}
+export const CARGO_PDF_FAMILY = PDF_FONT_FAMILY // shared PDF font (Carlito) — see shared/pdfFonts.ts
+export const registerCargoPdfFonts = registerPdfFonts
 
 const lh = `${P.lineHeight}pt`
 const clh = `${P.clauseLineHeight}pt`
