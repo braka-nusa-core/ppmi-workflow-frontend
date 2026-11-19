@@ -6,26 +6,14 @@
 // is a parameter, not a fork. Footer wording comes from each template.
 
 import React from 'react'
-import { Font, Image, Text, View } from '@react-pdf/renderer'
+import { Image, Text, View } from '@react-pdf/renderer'
+import { PDF_FONT_FAMILY, registerPdfFonts } from './pdfFonts'
 import type { PdfFooterColumn } from '@/lib/quotation-templates/shared/types'
 
-export const PDF_FAMILY = 'LiberationSans' // SIL-OFL, metric-compatible with Arial (embedded in the PDF)
+export const PDF_FAMILY = PDF_FONT_FAMILY // shared PDF font (Carlito) — see shared/pdfFonts.ts
 
-let registeredBase: string | null = null
-/** Registers fonts once per asset base. Hyphenation is disabled so wording is never altered. */
-export function registerPpmiPdfFonts(assetBase: string): void {
-  if (registeredBase === assetBase) return
-  Font.register({
-    family: PDF_FAMILY,
-    fonts: [
-      { src: `${assetBase}/fonts/LiberationSans-Regular.ttf`, fontWeight: 400 },
-      { src: `${assetBase}/fonts/LiberationSans-Bold.ttf`, fontWeight: 700 },
-      { src: `${assetBase}/fonts/LiberationSans-BoldItalic.ttf`, fontWeight: 700, fontStyle: 'italic' },
-    ],
-  })
-  Font.registerHyphenationCallback((word) => [word])
-  registeredBase = assetBase
-}
+/** Registers the shared PDF fonts once per asset base (kept under this name for the Eagle / MSIG documents). */
+export const registerPpmiPdfFonts = registerPdfFonts
 
 const COL_X = [37.2, 189.2, 364.5]
 

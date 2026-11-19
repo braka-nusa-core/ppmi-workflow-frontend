@@ -35,7 +35,10 @@ import { getQuotationStatusLabel } from '@/lib/quotationStatus'
 import { TEMPLATE_INSURERS } from '@/lib/quotation-templates/insurers'
 import { quotationText } from '@/lib/quotation-templates/shared/fromPni'
 import { emptyClientContext, type PniClientContext } from '@/lib/quotation-templates/shared/toPni'
-import { mapToMsigVessel, mapToEagleVessel } from '@/lib/quotation-templates/shared/vesselPrefill'
+import {
+  MANUAL_VESSEL_PREFIX, draftFromCandidate, draftToEagleVessel, draftToMsigVessel, emptyVesselDraft, validateVesselDraft,
+  type VesselDraft, type VesselDraftErrors,
+} from '@/lib/quotation-templates/shared/vesselPrefill'
 import type { Client } from '@/types/client'
 import type { QuotationStatus } from '@/types/quotation'
 import { createPniBackendModules } from './pniBackendModules'
@@ -64,11 +67,15 @@ export function TemplatePrototypeClient({ initialId }: { initialId?: string }) {
   const [vesselPrefill, setVesselPrefill] = useState<VesselPrefillRequest | null>(null)
   const [clearVessels, setClearVessels] = useState<{ seq: number } | null>(null)
   const [vesselSelection, setVesselSelection] = useState<Set<string>>(new Set())
+  const [vesselDrafts, setVesselDrafts] = useState<Record<string, VesselDraft>>({})
+  const [manualIds, setManualIds] = useState<string[]>([])
+  const [vesselErrors, setVesselErrors] = useState<Record<string, VesselDraftErrors>>({})
   const [hasAddedVessels, setHasAddedVessels] = useState(false)
   const [addedVesselIds, setAddedVesselIds] = useState<Set<string>>(new Set())
   const [pendingClientChange, setPendingClientChange] = useState<PniClientContext | null>(null)
   const prefillSeq = useRef(0)
   const vesselSeq = useRef(0)
+  const manualSeq = useRef(0)
   const clearSeq = useRef(0)
   const ctxRef = useRef(ctx)
   ctxRef.current = ctx
@@ -111,6 +118,9 @@ export function TemplatePrototypeClient({ initialId }: { initialId?: string }) {
   const clearVesselsAndSwitchClient = (next: PniClientContext) => {
     // Clear vessel candidates and selection
     setVesselSelection(new Set())
+    setVesselDrafts({})
+    setManualIds([])
+    setVesselErrors({})
     setAddedVesselIds(new Set())
     setHasAddedVessels(false)
     // Signal template workspace to clear vessels
@@ -137,24 +147,76 @@ export function TemplatePrototypeClient({ initialId }: { initialId?: string }) {
     setAddedVesselIds(new Set(vesselIds))
   }, [])
 
-  const onVesselAppend = useCallback(() => {
-    if (vesselSelection.size === 0) return
-    const selected = vesselQ.candidates.filter((c) => vesselSelection.has(c.vessel.id))
-    const mapper = code === 'MSIG' ? mapToMsigVessel : code === 'EOM' ? mapToEagleVessel : null
-    if (!mapper) return
-    const vessels = selected.map((c) => mapper(c.vessel, c.policy))
-    setVesselPrefill({ seq: ++vesselSeq.current, vessels })
-    
-    // Track added vessel IDs
-    setAddedVesselIds(prev => {
-      const next = new Set(prev)
-      selected.forEach(c => next.add(c.vessel.id))
+  /** Picking / un-picking a registered vessel opens / closes its editable draft (pre-filled from the register). */
+  const onVesselSelectionChange = useCallback((ids: Set<string>) => {
+    setVesselSelection(ids)
+    setVesselDrafts((prev) => {
+      const next = { ...prev }
+      for (const id of ids) if (!next[id]) {
+        const c = vesselQ.candidates.find((x) => x.vessel.id === id)
+        if (c) next[id] = draftFromCandidate(c)
+      }
+      for (const id of Object.keys(next)) if (!ids.has(id) && !id.startsWith(MANUAL_VESSEL_PREFIX)) delete next[id]
       return next
     })
-    
+  }, [vesselQ.candidates])
+
+  const onDraftChange = useCallback((id: string, patch: Partial<VesselDraft>) => {
+    setVesselDrafts((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }))
+    setVesselErrors((prev) => (prev[id] ? { ...prev, [id]: {} } : prev))
+  }, [])
+
+  const onAddManual = useCallback(() => {
+    const id = `${MANUAL_VESSEL_PREFIX}${++manualSeq.current}-${Date.now().toString(36)}`
+    setManualIds((prev) => [...prev, id])
+    setVesselDrafts((prev) => ({ ...prev, [id]: emptyVesselDraft() }))
+  }, [])
+
+  const onRemoveManual = useCallback((id: string) => {
+    setManualIds((prev) => prev.filter((x) => x !== id))
+    setVesselDrafts((prev) => { const next = { ...prev }; delete next[id]; return next })
+    setVesselErrors((prev) => { const next = { ...prev }; delete next[id]; return next })
+  }, [])
+
+  const onVesselAppend = useCallback(() => {
+    const toMsig = code === 'MSIG'
+    const toEagle = code === 'EOM'
+    if (!toMsig && !toEagle) return
+    const ids = [...Array.from(vesselSelection), ...manualIds]
+    if (ids.length === 0) return
+
+    // Validate every draft; nothing is added until all pass.
+    const errs: Record<string, VesselDraftErrors> = {}
+    for (const id of ids) {
+      const e = validateVesselDraft(vesselDrafts[id] ?? emptyVesselDraft())
+      if (Object.keys(e).length) errs[id] = e
+    }
+    // Duplicates: a name already in the quotation (registered vessels added earlier), or repeated within this batch.
+    const norm = (n: string) => n.trim().toLowerCase()
+    const taken = new Set(vesselQ.candidates.filter((c) => addedVesselIds.has(c.vessel.id)).map((c) => norm(c.vessel.name ?? '')))
+    for (const id of ids) {
+      const name = norm(vesselDrafts[id]?.name ?? '')
+      if (!name || errs[id]?.name) continue
+      if (taken.has(name)) errs[id] = { ...errs[id], name: 'This vessel is already in the quotation.' }
+      taken.add(name)
+    }
+    setVesselErrors(errs)
+    if (Object.keys(errs).length) return
+
+    const to = toMsig ? draftToMsigVessel : draftToEagleVessel
+    const vessels = ids.map((id) => to(id, vesselDrafts[id]))
+    setVesselPrefill({ seq: ++vesselSeq.current, vessels })
+
+    setAddedVesselIds((prev) => {
+      const next = new Set(prev)
+      ids.forEach((id) => next.add(id))
+      return next
+    })
     setVesselSelection(new Set())
+    setManualIds([])
+    setVesselDrafts({})
     setHasAddedVessels(true)
-  }, [vesselSelection, vesselQ.candidates, code])
+  }, [vesselSelection, manualIds, vesselDrafts, vesselQ.candidates, addedVesselIds, code])
 
   // What the repository reads when saving, and reports back when it loads/saves a quotation.
   const bridge = useMemo(() => ({
@@ -264,7 +326,14 @@ export function TemplatePrototypeClient({ initialId }: { initialId?: string }) {
               error={vesselQ.error}
               selected={vesselSelection}
               addedVesselIds={addedVesselIds}
-              onSelectionChange={setVesselSelection}
+              onSelectionChange={onVesselSelectionChange}
+              drafts={vesselDrafts}
+              errors={vesselErrors}
+              manualIds={manualIds}
+              showPortOfRegistry={code === 'MSIG'}
+              onDraftChange={onDraftChange}
+              onAddManual={onAddManual}
+              onRemoveManual={onRemoveManual}
               onAppend={onVesselAppend}
             />
           )}

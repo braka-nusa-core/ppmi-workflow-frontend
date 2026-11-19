@@ -38,14 +38,14 @@ export interface VesselCandidate {
 }
 
 /** Map DirectoryVessel → MSIG editor vessel fields. */
-export function mapToMsigVessel(v: DirectoryVessel, policy: DirectoryPolicy): Record<string, string> {
+export function mapToMsigVessel(v: DirectoryVessel, policy: DirectoryPolicy): Record<string, string | boolean> {
   return {
     id: v.id,
     name: v.name ?? policy.vesselName ?? '',
     type: v.vesselType ?? '',
     imoNumber: '', // DirectoryVessel has no IMO; user types if known
     vesselClass: v.vesselClass ?? '',
-    classNotApplicable: 'false',
+    classNotApplicable: false, // boolean: the string 'false' is truthy and would disable the Class input
     grossTonnage: v.grossTonnage?.toString() ?? '',
     builtYear: v.builtYear?.toString() ?? '',
     flag: '', // DirectoryVessel has no flag; user types if known
@@ -102,4 +102,77 @@ export function dedupeCandidates(candidates: VesselCandidate[]): VesselCandidate
     }
   }
   return out
+}
+
+// ═══════════════════════════════════════════════════════════════
+// EDITABLE VESSEL DRAFTS (review before adding)
+//
+// Only fields that exist on the P&I quotation vessel (backend PniVessel:
+// name, vesselType, builtYear, grossTonnage, vesselClass, imoNumber, flag,
+// portOfRegistry) are offered. A draft is a SNAPSHOT: adding it copies the
+// values into the quotation form; the client's registered Vessel record is
+// never modified, and the quotation keeps no reference to it.
+// ═══════════════════════════════════════════════════════════════
+
+/** Editable vessel fields shared by the MSIG and Eagle papers (all strings, as in the editors). */
+export interface VesselDraft {
+  name: string
+  vesselType: string
+  vesselClass: string
+  grossTonnage: string
+  builtYear: string
+  imoNumber: string
+  flag: string
+  portOfRegistry: string
+}
+
+export type VesselDraftErrors = Partial<Record<keyof VesselDraft, string>>
+
+/** Id prefix of vessels typed in manually (not registered under the client). */
+export const MANUAL_VESSEL_PREFIX = 'manual-'
+export const isManualVesselId = (id: string): boolean => id.startsWith(MANUAL_VESSEL_PREFIX)
+
+export function emptyVesselDraft(): VesselDraft {
+  return { name: '', vesselType: '', vesselClass: '', grossTonnage: '', builtYear: '', imoNumber: '', flag: '', portOfRegistry: '' }
+}
+
+/** Pre-fills a draft from the registered vessel. IMO / flag / port are not in the vessel register → left for the user. */
+export function draftFromCandidate(c: VesselCandidate): VesselDraft {
+  return {
+    ...emptyVesselDraft(),
+    name: c.vessel.name ?? c.policy.vesselName ?? '',
+    vesselType: c.vessel.vesselType ?? '',
+    vesselClass: c.vessel.vesselClass ?? '',
+    grossTonnage: c.vessel.grossTonnage?.toString() ?? '',
+    builtYear: c.vessel.builtYear?.toString() ?? '',
+  }
+}
+
+/** Same limits the editors / backend enforce (name required, year 1800–3000, GT ≥ 0). */
+export function validateVesselDraft(d: VesselDraft): VesselDraftErrors {
+  const errors: VesselDraftErrors = {}
+  if (!d.name.trim()) errors.name = 'Vessel name is required.'
+  const year = d.builtYear.trim()
+  if (year && (!/^\d{4}$/.test(year) || Number(year) < 1800 || Number(year) > 3000)) errors.builtYear = 'Enter a 4-digit year (1800–3000).'
+  const gt = d.grossTonnage.trim()
+  if (gt && (!/^\d+(\.\d+)?$/.test(gt.replace(/,/g, '')))) errors.grossTonnage = 'Enter a number.'
+  return errors
+}
+
+const t = (s: string): string => s.trim()
+
+/** Draft → MSIG editor vessel row. `id` is the registered vessel id, or a manual-… id for typed vessels. */
+export function draftToMsigVessel(id: string, d: VesselDraft): Record<string, string | boolean> {
+  return {
+    id, name: t(d.name), type: t(d.vesselType), imoNumber: t(d.imoNumber), vesselClass: t(d.vesselClass), classNotApplicable: false,
+    grossTonnage: t(d.grossTonnage), builtYear: t(d.builtYear), flag: t(d.flag), portOfRegistry: t(d.portOfRegistry),
+  }
+}
+
+/** Draft → Eagle editor vessel row (Eagle has no port-of-registry column). The “Id” column only carries registered ids. */
+export function draftToEagleVessel(id: string, d: VesselDraft): Record<string, string> {
+  return {
+    id, vesselId: isManualVesselId(id) ? '' : id, name: t(d.name), imoNumber: t(d.imoNumber), grossTonnage: t(d.grossTonnage),
+    builtYear: t(d.builtYear), vesselType: t(d.vesselType), flag: t(d.flag), vesselClass: t(d.vesselClass), annualPremium: '', limit: '',
+  }
 }

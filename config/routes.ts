@@ -62,6 +62,12 @@ export const ROUTES = {
     detail: (id: string) => `/dashboard/clients/${id}`,
   },
 
+  // Vessel Master (read-only; GET /vessels, GET /vessels/:id).
+  vessels: {
+    list:   '/dashboard/vessels',
+    detail: (id: string) => `/dashboard/vessels/${id}`,
+  },
+
   policy: {
     list: '/dashboard/policy',
     new:  '/dashboard/policy/new',

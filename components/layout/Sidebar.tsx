@@ -19,6 +19,7 @@ import {
   ClipboardList,
   ArrowUpCircle,
   Building2,
+  Ship,
   ChevronsLeft,
   ChevronsRight,
   type LucideIcon,
@@ -44,6 +45,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   ClipboardList,
   ArrowUpCircle,
   Building2,
+  Ship,
 }
 
 type TipHandler = (label: string | null, el?: HTMLElement) => void
