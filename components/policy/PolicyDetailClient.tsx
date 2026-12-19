@@ -8,7 +8,9 @@ import { Button } from '@/components/ui/Button'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { LoadingSkeleton } from '@/components/feedback/LoadingSkeleton'
 import { ErrorState } from '@/components/feedback/ErrorState'
-import { useRole } from '@/hooks/useRole'
+import { usePolicyPermissions } from '@/hooks/usePolicyPermissions'
+import { apiErrorMessage } from '@/lib/api/errorMessage'
+import { formatDateShort } from '@/lib/format'
 import { useToast } from '@/context/ToastContext'
 import { PolicyStatusBadge } from './PolicyStatusBadge'
 import { ParticipantsPanel } from './ParticipantsPanel'
@@ -23,7 +25,8 @@ interface PolicyDetailClientProps {
 export function PolicyDetailClient({ id }: PolicyDetailClientProps) {
   const router = useRouter()
   const queryClient = useQueryClient()
-  const { canEdit } = useRole()
+  // PATCH / complete-placement → policy:update, PUT placement → policy:create; read-only in demo mode.
+  const { canUpdate, canPlace } = usePolicyPermissions()
   const { success, error: toastError } = useToast()
 
   const { data: policy, isLoading, isError, refetch } = useQuery({
@@ -31,11 +34,13 @@ export function PolicyDetailClient({ id }: PolicyDetailClientProps) {
     queryFn:  () => fetchPolicyDetail(id),
   })
 
-  const { data: history = [] } = useQuery({
+  // The real API returns the history inside the policy detail; only a record without it (demo data) asks separately.
+  const { data: fetchedHistory = [] } = useQuery({
     queryKey: ['policy-history', id],
     queryFn:  () => fetchPolicyHistory(id),
-    enabled:  !!policy,
+    enabled:  !!policy && !policy.history,
   })
+  const history = policy?.history ?? fetchedHistory
 
   const completeMutation = useMutation({
     mutationFn: () => completePlacement(id),
@@ -45,8 +50,8 @@ export function PolicyDetailClient({ id }: PolicyDetailClientProps) {
       queryClient.invalidateQueries({ queryKey: ['policy-list'] })
       success('Placement Completed', 'The placement has been marked complete.')
     },
-    onError: () => {
-      toastError('Complete failed', 'Could not complete the placement. Ensure the leader and share total (100%) are set.')
+    onError: (err) => {
+      toastError('Complete failed', apiErrorMessage(err, 'Could not complete the placement. Ensure the leader and share total (100%) are set.'))
     },
   })
 
@@ -70,11 +75,11 @@ export function PolicyDetailClient({ id }: PolicyDetailClientProps) {
     )
   }
 
-  const canComplete =
-    canEdit &&
-    policy.status === 'PLACEMENT_IN_PROGRESS' &&
-    !!policy.leader &&
-    (policy.totalShare ?? 0) === 100
+  // Backend: complete-placement needs POLICY_ISSUED and a complete placement (one leader, total 100.00).
+  const placementOpen = policy.status === 'POLICY_ISSUED' || policy.status === 'PLACEMENT_IN_PROGRESS'
+  const placementComplete = policy.isPlacementComplete ?? (!!policy.leader && (policy.totalShare ?? 0) === 100)
+  const canComplete = canUpdate && placementOpen && placementComplete
+  const canEditPolicy = canUpdate && policy.status !== 'PLACEMENT_COMPLETED' && policy.status !== 'READY_FOR_RFI'
 
   return (
     <div className="page-container">
@@ -90,7 +95,7 @@ export function PolicyDetailClient({ id }: PolicyDetailClientProps) {
             <Button variant="ghost" size="sm" icon={<ArrowLeft size={13} />} onClick={() => router.push(ROUTES.policy.list)}>
               Back
             </Button>
-            {canEdit && policy.status !== 'READY_FOR_RFI' && (
+            {canEditPolicy && (
               <Button variant="secondary" size="sm" icon={<Pencil size={13} />} onClick={() => router.push(ROUTES.policy.edit(id))}>
                 Edit
               </Button>
@@ -135,20 +140,34 @@ export function PolicyDetailClient({ id }: PolicyDetailClientProps) {
             </div>
             <div>
               <p className="text-[10px] uppercase tracking-wide text-[#9aa3ad]">Policy Date</p>
-              <p className="text-[13px] text-[#18273a]">{policy.policyDate}</p>
+              <p className="text-[13px] text-[#18273a]">{formatDateShort(policy.policyDate)}</p>
             </div>
             <div>
-              <p className="text-[10px] uppercase tracking-wide text-[#9aa3ad]">Insured</p>
-              <p className="text-[13px] text-[#18273a]">{policy.insured ?? '—'}</p>
+              <p className="text-[10px] uppercase tracking-wide text-[#9aa3ad]">{policy.insured ? 'Insured' : 'Client'}</p>
+              <p className="text-[13px] text-[#18273a]">{policy.insured ?? policy.clientName ?? '—'}</p>
             </div>
             <div>
               <p className="text-[10px] uppercase tracking-wide text-[#9aa3ad]">Quotation</p>
               <p className="text-[13px] text-[#18273a] font-mono">{policy.quotationNumber ?? policy.quotationId}</p>
             </div>
+            {(policy.periodStart || policy.periodEnd) && (
+              <div>
+                <p className="text-[10px] uppercase tracking-wide text-[#9aa3ad]">Period</p>
+                <p className="text-[13px] text-[#18273a]">{formatDateShort(policy.periodStart)} – {formatDateShort(policy.periodEnd)}</p>
+              </div>
+            )}
+            {policy.policyDocumentUrl && (
+              <div>
+                <p className="text-[10px] uppercase tracking-wide text-[#9aa3ad]">Policy Document</p>
+                <a href={policy.policyDocumentUrl} target="_blank" rel="noreferrer" className="text-[13px] text-[#123d6b] underline" data-testid="policy-document-link">
+                  {policy.policyDocumentName ?? 'Open document'}
+                </a>
+              </div>
+            )}
           </div>
         </div>
 
-        <ParticipantsPanel policy={policy} canEdit={canEdit} />
+        <ParticipantsPanel policy={policy} canEdit={canPlace} />
 
         <PolicyActivityTimeline history={history} />
       </div>

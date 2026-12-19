@@ -1,48 +1,32 @@
 /**
- * RFI adapters — map raw backend RFI records to frontend RfiListItem/
- * RfiDocument shapes, and map frontend create/update payloads to
- * backend payload shapes.
- *
- * Same pattern as lib/adapters/policy.ts (Phase 3).
+ * RFI adapters — map raw backend RFI records to frontend shapes.
  */
 
 import type {
   RfiListItem,
-  RfiDocument,
+  RfiDetail,
   RfiChecklistItem,
-  RfiAttachment,
+  RfiDocument,
+  RfiReview,
   CreateRfiPayload,
   UpdateRfiPayload,
-  UpdateChecklistPayload,
-  RfiHistoryEvent,
+  ApproveRfiPayload,
+  ReturnRfiPayload,
   RfiFilters,
 } from '@/types/rfi'
 import type {
-  BackendRfiListItem,
+  BackendRfiListResponse,
   BackendRfiDetail,
-  BackendRfiChecklist,
-  BackendRfiAttachment,
+  BackendRfiListItem,
+  BackendRfiDocument,
+  BackendRfiReview,
+  BackendRfiChecklistItem,
   BackendCreateRfiPayload,
   BackendUpdateRfiPayload,
-  BackendUpdateChecklistPayload,
-  BackendRfiQueryParams,
-  BackendRfiHistoryEntry,
+  BackendApproveRfiPayload,
+  BackendReturnRfiPayload,
 } from '@/types/backend/rfi'
 import { mapParticipant } from '@/lib/adapters/policy'
-
-// ─── Checklist definition (label + required flag per the RFI API
-// Specification's §6 "Checklist Default" table). Keys match the
-// backend's fixed BackendRfiChecklist fields today; modeling this as
-// a lookup here — rather than scattering field names through the UI
-// — is what lets the frontend absorb a future dynamic/template-driven
-// checklist without a component rewrite, only an adapter change. ────
-const CHECKLIST_DEFS: { key: keyof BackendRfiChecklist; label: string; isRequired: boolean }[] = [
-  { key: 'policyInsurance',     label: 'Policy Insurance',        isRequired: true  },
-  { key: 'signedQuotation',     label: 'Signed Quotation Slip',   isRequired: true  },
-  { key: 'signedRenewal',       label: 'Signed Renewal',          isRequired: false },
-  { key: 'cnDn',                label: 'CN / DN',                 isRequired: false },
-  { key: 'attachmentChecklist', label: 'Attachment Checklist',    isRequired: true  },
-]
 
 // ════════════════════════════════════════════════════════════════
 // RESPONSE ADAPTERS  (backend → frontend)
@@ -50,61 +34,58 @@ const CHECKLIST_DEFS: { key: keyof BackendRfiChecklist; label: string; isRequire
 
 export function mapRfiListItem(item: BackendRfiListItem): RfiListItem {
   return {
-    id:               item.id,
-    policyId:         item.policyId,
-    policyNumber:     item.policyNumber,
-    quotationNumber:  item.quotationNumber,
-    insured:          item.insured,
-    status:           item.status,
-    requestedBy:      item.requestedBy,
-    submittedAt:      item.submittedAt,
-    createdAt:        item.createdAt,
-    updatedAt:        item.updatedAt,
+    id:            item.id,
+    requestNumber: item.requestNumber,
+    policyId:      item.policyId,
+    status:        item.status,
+    notes:         item.notes,
+    submittedAt:   item.submittedAt,
+    createdAt:     item.createdAt,
+    updatedAt:     item.updatedAt,
+    policyNumber:    item.policy.policyNumber,
+    quotationNumber: item.policy.quotation.quotationNumber,
+    clientName:      item.policy.quotation.client.name,
+    insuranceType:   item.policy.quotation.insuranceType.name,
   }
 }
 
-export function mapChecklist(checklist: BackendRfiChecklist): RfiChecklistItem[] {
-  return CHECKLIST_DEFS.map((def) => ({
-    key:         def.key,
-    label:       def.label,
-    isRequired:  def.isRequired,
-    isCompleted: checklist[def.key],
-  }))
-}
-
-export function mapAttachment(a: BackendRfiAttachment): RfiAttachment {
+export function mapRfiDocument(doc: BackendRfiDocument): RfiDocument {
   return {
-    id:         a.id,
-    fileName:   a.fileName,
-    fileUrl:    a.fileUrl,
-    uploadedBy: a.uploadedBy,
-    uploadedAt: a.uploadedAt,
+    id:           doc.id,
+    documentType: doc.documentType,
+    fileName:     doc.fileName,
+    url:          doc.url,
+    mimeType:     doc.mimeType,
+    fileSize:     doc.fileSize,
+    uploadedById: doc.uploadedById,
+    createdAt:    doc.createdAt,
+    updatedAt:    doc.updatedAt,
   }
 }
 
-export function mapRfiDetail(item: BackendRfiDetail): RfiDocument {
-  const leader  = item.leader ? mapParticipant(item.leader, 'leader') : null
-  const members = (item.members ?? []).map((m) => mapParticipant(m, 'member'))
-  const participants = [...(leader ? [leader] : []), ...members]
-  const computedTotalShare = participants.reduce((sum, p) => sum + p.sharePercentage, 0)
+export function mapRfiReview(review: BackendRfiReview): RfiReview {
+  return {
+    id:        review.id,
+    action:    review.action,
+    notes:     review.notes,
+    createdAt: review.createdAt,
+  }
+}
 
+export function mapRfiChecklistItem(item: BackendRfiChecklistItem): RfiChecklistItem {
+  return {
+    documentType: item.documentType,
+    required:     item.required,
+    uploaded:     item.uploaded,
+  }
+}
+
+export function mapRfiDetail(item: BackendRfiDetail): RfiDetail {
   return {
     ...mapRfiListItem(item),
-    leader,
-    members,
-    totalShare:  item.totalShare ?? computedTotalShare,
-    checklist:   mapChecklist(item.checklist),
-    attachments: item.attachments.map(mapAttachment),
-  }
-}
-
-export function mapRfiHistoryEvent(entry: BackendRfiHistoryEntry): RfiHistoryEvent {
-  return {
-    id:          entry.id,
-    action:      entry.action,
-    description: entry.description,
-    performedBy: entry.performedBy,
-    createdAt:   entry.createdAt,
+    documents: item.documents.map(mapRfiDocument),
+    reviews:   item.reviews.map(mapRfiReview),
+    checklist: item.checklist.map(mapRfiChecklistItem),
   }
 }
 
@@ -113,55 +94,50 @@ export function mapRfiHistoryEvent(entry: BackendRfiHistoryEntry): RfiHistoryEve
 // ════════════════════════════════════════════════════════════════
 
 export function mapCreateRfiPayload(payload: CreateRfiPayload): BackendCreateRfiPayload {
-  return { policyId: payload.policyId }
+  const result: BackendCreateRfiPayload = {}
+  if (payload.notes !== undefined) result.notes = payload.notes
+  return result
 }
 
 export function mapUpdateRfiPayload(payload: UpdateRfiPayload): BackendUpdateRfiPayload {
   const result: BackendUpdateRfiPayload = {}
-  if (payload.policyId) result.policyId = payload.policyId
+  if (payload.notes !== undefined) result.notes = payload.notes
   return result
 }
 
-/**
- * Map a frontend { [itemKey]: boolean } partial update — as produced by
- * toggling one checklist row — into the full BackendRfiChecklist shape
- * the PUT endpoint expects (PUT replaces the whole checklist object).
- * `current` is the existing checklist so untouched fields are preserved.
- */
-export function mapUpdateChecklistPayload(
-  current: RfiChecklistItem[],
-  updates: UpdateChecklistPayload
-): BackendUpdateChecklistPayload {
-  const base = Object.fromEntries(current.map((c) => [c.key, c.isCompleted])) as Record<string, boolean>
-  const merged = { ...base, ...updates }
-  return CHECKLIST_DEFS.reduce((acc, def) => {
-    acc[def.key] = merged[def.key] ?? false
-    return acc
-  }, {} as BackendRfiChecklist)
+export function mapApproveRfiPayload(payload: ApproveRfiPayload): BackendApproveRfiPayload {
+  const result: BackendApproveRfiPayload = {}
+  if (payload.notes !== undefined) result.notes = payload.notes
+  return result
 }
 
-export function mapRfiQueryParams(filters: RfiFilters & { page?: number }): BackendRfiQueryParams {
-  const params: BackendRfiQueryParams = {}
-  if (filters.search)        params.search        = filters.search
-  if (filters.status)        params.status        = filters.status
-  if (filters.insuranceType) params.insuranceType = filters.insuranceType
-  if (filters.page)          params.page          = String(filters.page)
+export function mapReturnRfiPayload(payload: ReturnRfiPayload): BackendReturnRfiPayload {
+  return { notes: payload.notes }
+}
+
+export function mapRfiQueryParams(filters: RfiFilters & { page?: number; limit?: number }) {
+  const params: Record<string, number | string> = {}
+  if (filters.status)  params.status  = filters.status
+  if (filters.policyId) params.policyId = filters.policyId
+  if (filters.page)    params.page    = filters.page
+  if (filters.limit)   params.limit   = filters.limit
   return params
 }
 
 // ─── Pagination adapter ───────────────────────────────────────────
+// Backend returns { items, total, page, limit }
 export function mapRfiListPagination(
   items: RfiListItem[],
-  pagination: { page: number; limit: number; total: number; totalPages: number }
+  response: { total: number; page: number; limit: number }
 ) {
   return {
     success: true,
-    data:    items,
+    data: items,
     pagination: {
-      page:       pagination.page,
-      pageSize:   pagination.limit,
-      total:      pagination.total,
-      totalPages: pagination.totalPages,
+      total:      response.total,
+      page:       response.page,
+      pageSize:   response.limit,
+      totalPages: Math.ceil(response.total / response.limit),
     },
   }
 }

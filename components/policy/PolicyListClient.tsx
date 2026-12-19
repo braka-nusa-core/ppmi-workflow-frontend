@@ -10,7 +10,7 @@ import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/Button'
 import { ErrorState } from '@/components/feedback/ErrorState'
 import { useDataTable } from '@/hooks/useDataTable'
-import { useRole } from '@/hooks/useRole'
+import { usePolicyPermissions } from '@/hooks/usePolicyPermissions'
 import { buildPolicyColumns } from './PolicyTableColumns'
 import { fetchPolicyList } from '@/lib/api/policy'
 import type { PolicyListItem } from '@/types/policy'
@@ -18,12 +18,14 @@ import { ROUTES } from '@/config/routes'
 
 export function PolicyListClient() {
   const router = useRouter()
-  const { canCreate, canEdit } = useRole()
+  // Real backend permissions (policy:create to issue, policy:update to edit); read-only in demo mode.
+  const { canIssue: canCreate, canUpdate: canEdit } = usePolicyPermissions()
   const table = useDataTable({ defaultPageSize: 25 })
 
   const policyQueryParams = {
-    page:   table.pagination.page,
-    search: table.debouncedSearch || undefined,
+    page:     table.pagination.page,
+    pageSize: table.pagination.pageSize,
+    search:   table.debouncedSearch || undefined,
   }
 
   const { data: result, isLoading, isError, refetch } = useQuery({
@@ -62,7 +64,7 @@ export function PolicyListClient() {
         <TableFilters
           searchValue={table.search}
           onSearchChange={table.setSearch}
-          searchPlaceholder="Search policy number, insured…"
+          searchPlaceholder="Search policy number…"
         />
         {isError ? (
           <ErrorState

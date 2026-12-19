@@ -1,15 +1,10 @@
 /**
  * Raw backend Invoice response types.
- * Historical note: previously confirmed from backend source
- * (src/invoices/invoices.service.ts, invoices.validation.ts,
- * prisma/schema.prisma) against the earlier contract, where Invoice
- * originated directly from a QS document (qs_id).
+ * Verified against backend source (src/invoices/invoices.service.ts, prisma/schema.prisma).
+ * Backend uses camelCase (Prisma default) — NOT snake_case.
  *
- * Per the latest Finance API Specification, Invoice now originates
- * from a Voucher Invoice (voucherInvoiceId), not a QS — qs_id has
- * been renamed to voucher_invoice_id accordingly (Phase 6), and the
- * status enum has been aligned to the spec's documented values
- * (DRAFT → ISSUED → UNPAID → PARTIAL → PAID).
+ * Invoice originates from RequestInvoice (RFI), not Voucher.
+ * Relation: Invoice.requestInvoiceId → RequestInvoice.id
  *
  * Used ONLY in lib/adapters/invoice.ts — never imported by components.
  */
@@ -17,116 +12,215 @@
 // ─── Backend enums ────────────────────────────────────────────────
 
 /**
- * Per the latest Finance API Specification's documented Invoice Status
- * flow: DRAFT → ISSUED → UNPAID → PARTIAL → PAID.
- * The earlier contract's PENDING/VOUCHER/SHIPPED/CLOSED values are
- * retired — VOUCHER in particular no longer makes sense as an Invoice
- * status now that Voucher precedes Invoice instead of following it.
+ * Invoice status per Prisma schema (prisma/schema.prisma line 1266):
+ * INVOICE_ISSUED | UNPAID | PARTIALLY_PAID | PAID
  */
-export type BackendInvoiceStatus = 'DRAFT' | 'ISSUED' | 'UNPAID' | 'PARTIAL' | 'PAID'
+export type BackendInvoiceStatus =
+  | 'INVOICE_ISSUED'
+  | 'UNPAID'
+  | 'PARTIALLY_PAID'
+  | 'PAID'
 
-/** Cancelled is only allowed before the first payment — handled as a separate action, not a writable create/update status. */
-export type BackendInvoiceWritableStatus = 'DRAFT' | 'ISSUED'
+// ─── List item shape ─────────────────────────────────────────────
 
-// ─── List / detail item shape ─────────────────────────────────────
 /**
- * Shape returned by listInvoices() and getInvoice().
- * `id` is auto-generated document number e.g. "INV-20250115-001".
- * Includes nested `voucher_invoice: { id, voucher_invoice_number }`
- * relation (was `qs: { id, policy_number }`).
- * Dates are Prisma DateTime — may arrive as Date or ISO string.
+ * Shape returned by invoices.service.ts listInvoices() (line 69-82).
+ * Includes nested requestInvoice relation.
  */
 export interface BackendInvoiceListItem {
-  id:                  string
-  voucher_invoice_id:  string          // was qs_id — Invoice now originates from Voucher Invoice
-  invoice_number:      string
-  invoice_date:        string | Date
-  due_date:            string | Date
-  insured:             string
-  amount:              number          // integer
-  currency:            string
-  status:              BackendInvoiceStatus
-  remarks:             string
-  is_deleted:          boolean
-  created_at:          string | Date
-  updated_at:          string | Date
-  deleted_at:          string | Date | null
-  voucher_invoice?: {
-    id:                     string
-    voucher_invoice_number: string
-    // Auto-fill technical fields, per the latest Finance API
-    // Specification's "System Auto Fill" section — sourced from the
-    // Voucher Invoice's own RFI/Policy chain, not entered manually.
-    // Optional: population depends on the backend including these on
-    // the joined relation, which is not yet confirmed.
-    policy_number?:         string
-    premium?:               number
-    insurance_company_name?: string
-    leader_name?:           string
-    member_names?:          string[]
+  id: string
+  requestInvoiceId: string
+  invoiceNumber: string
+  issueDate: string | Date | null
+  dueDate: string | Date | null
+  subtotal: string | null
+  ppn: string | null
+  grandTotal: string | null
+  status: BackendInvoiceStatus
+  currency: string
+  insuranceTypeLabel: string | null
+  billToName: string | null
+  billToAddress: string | null
+  coverName: string | null
+  grossPremium: string | null
+  discount: string | null
+  nettPremium: string | null
+  stampDutyPolicyCost: string | null
+  balanceDue: string | null
+  amountInWords: string | null
+  paymentTermDays: number | null
+  paymentDetail: string | null
+  bankId: string | null
+  bankName: string | null
+  bankAccountName: string | null
+  bankAccountNumber: string | null
+  notes: string | null
+  signerName: string | null
+  signerTitle: string | null
+  issuedById: string | null
+  createdAt: string | Date
+  updatedAt: string | Date
+  deletedAt: string | Date | null
+  requestInvoice?: {
+    id: string
+    requestNumber: string
   }
 }
 
-export type BackendInvoiceDetail = BackendInvoiceListItem
+// ─── Detail shape ────────────────────────────────────────────────
+
+/**
+ * Shape returned by invoices.service.ts get() (line 85-116).
+ * Includes items[], documents[], requestInvoice, paymentSummary.
+ */
+export interface BackendInvoiceDetail extends BackendInvoiceListItem {
+  items: BackendInvoiceItem[]
+  documents: BackendInvoiceDocument[]
+  paymentSummary: {
+    balanceDue: string | null
+    paidAmount: string | null
+    remaining: string | null
+  }
+}
+
+/**
+ * Invoice line item (InvoiceItem Prisma model).
+ */
+export interface BackendInvoiceItem {
+  id: string
+  description: string
+  policyNumber: string | null
+  voyageFrom: string | null
+  voyageTo: string | null
+  subjectInterest: string | null
+  sailingStart: string | Date | null
+  sailingEnd: string | Date | null
+  sumInsured: string | null
+  rate: string | null
+  total: string | null
+  createdAt: string | Date
+}
+
+/**
+ * Invoice document attachment (InvoiceDocument Prisma model).
+ */
+export interface BackendInvoiceDocument {
+  id: string
+  invoiceId: string
+  documentType: 'INVOICE_PDF' | 'VOUCHER'
+  fileName: string | null
+  url: string | null
+  createdAt: string | Date
+}
 
 // ─── List response envelope ───────────────────────────────────────
+
 /**
- * client.ts get<T>() returns res.data = full Axios response body.
- * So adapters access envelope.data.items / .total_pages / .current_page.
+ * Backend returns { items, total, page, limit } for list endpoints.
  */
 export interface BackendInvoiceListData {
-  items:        BackendInvoiceListItem[]
-  total_pages:  number
-  current_page: number
+  items: BackendInvoiceListItem[]
+  total: number
+  page: number
+  limit: number
 }
 
-export interface BackendInvoiceListEnvelope {
-  success:     boolean
-  status_code: number
-  data:        BackendInvoiceListData
-}
+// ─── Create/Update payloads ───────────────────────────────────────
 
-export interface BackendInvoiceDetailEnvelope {
-  success:     boolean
-  status_code: number
-  data:        BackendInvoiceDetail
-}
-
-export interface BackendInvoiceMutationEnvelope {
-  success:     boolean
-  status_code: number
-  data:        BackendInvoiceDetail
-}
-
-// ─── Create payload ───────────────────────────────────────────────
-/** Confirmed from createInvoiceSchema against the earlier contract — all required except the renamed origin field. */
+/**
+ * Payload for POST /api/v1/request-invoices/:requestInvoiceId/invoices
+ * Verified against invoices.validation.ts CreateInvoiceSchema.
+ */
 export interface BackendCreateInvoicePayload {
-  voucher_invoice_id: string          // was qs_id
-  invoice_number:     string
-  invoice_date:       string
-  due_date:           string
-  insured:            string
-  amount:             number
-  currency:           string
-  status:             BackendInvoiceWritableStatus
-  remarks:            string
+  invoiceNumber?: string
+  issueDate?: string
+  dueDate?: string
+  paymentTermDays?: number
+  currency?: string
+  insuranceTypeLabel?: string | null
+  billToName?: string
+  billToAddress?: string | null
+  coverName?: string | null
+  items?: BackendInvoiceItemInput[]
+  discount?: string | null
+  stampDutyPolicyCost?: string | null
+  bankId?: string | null
+  paymentDetail?: string | null
+  notes?: string | null
+  signerName?: string | null
+  signerTitle?: string | null
 }
 
-/** Confirmed from updateInvoiceSchema — all optional. Backend: PATCH /invoices/:id */
+export interface BackendInvoiceItemInput {
+  description: string
+  policyNumber?: string | null
+  voyageFrom?: string | null
+  voyageTo?: string | null
+  subjectInterest?: string | null
+  sailingStart?: string | null
+  sailingEnd?: string | null
+  sumInsured?: string | null
+  rate?: string | null
+  total?: string | null
+}
+
 export type BackendUpdateInvoicePayload = Partial<BackendCreateInvoicePayload>
 
 // ─── Query params ─────────────────────────────────────────────────
+
 /**
- * Backend listInvoices() accepts these params (from @ApiQuery decorators):
- *   'limit' (not 'pageSize'), 'sort_by', 'sort_order',
- *   'voucher_invoice_id' (filter by linked Voucher Invoice — was 'qs_id')
+ * Backend listInvoices() query params (from controller @ApiQuery decorators).
  */
 export interface BackendInvoiceQueryParams {
-  status?:             string
-  voucher_invoice_id?: string
-  search?:             string
-  page?:               string
-  limit?:              string
-  sort_by?:            string
-  sort_order?:         string
+  status?: string
+  currency?: string
+  requestInvoiceId?: string
+  q?: string
+  page?: number
+  limit?: number
+}
+
+// ─── Invoice draft (prefilled from RFI) ────────────────────────────
+
+/**
+ * Response from GET /api/v1/invoices/request-invoices/:requestInvoiceId/invoice-draft
+ * Pre-fills invoice data from the RFI/Policy chain.
+ */
+export interface BackendInvoiceDraft {
+  requestInvoiceId: string
+  policyId: string
+  quotationId: string
+  invoiceNumber: string
+  issueDate: string
+  dueDate: string
+  currency: string
+  insuranceTypeLabel: string | null
+  billToName: string | null
+  billToAddress: string | null
+  coverName: string | null
+  items: BackendInvoiceItemInput[]
+  grossPremium: string | null
+  discount: string | null
+  nettPremium: string | null
+  stampDutyPolicyCost: string | null
+  balanceDue: string | null
+  amountInWords: string
+  paymentTermDays: number | null
+  paymentDetail: string | null
+}
+
+// ─── Preview response ──────────────────────────────────────────────
+
+/**
+ * Response from POST /api/v1/invoices/preview
+ * Computes invoice figures without creating.
+ */
+export interface BackendInvoicePreview {
+  items: BackendInvoiceItemInput[]
+  grossPremium: string | null
+  discount: string | null
+  nettPremium: string | null
+  stampDutyPolicyCost: string | null
+  balanceDue: string | null
+  amountInWords: string
 }

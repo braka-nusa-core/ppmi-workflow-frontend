@@ -62,7 +62,7 @@ export function InvoiceActivityTimeline({ activity }: InvoiceActivityTimelinePro
                       {item.description}
                     </p>
                     {/* Status transition */}
-                    {item.meta?.fromStatus && item.meta.toStatus && (
+                    {item.meta && typeof item.meta.fromStatus === 'string' && typeof item.meta.toStatus === 'string' && (
                       <div className="flex items-center gap-1.5 mt-1">
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#f0f4f7] text-[#3a5068] border border-[#b5cede]">
                           {item.meta.fromStatus}
@@ -74,13 +74,13 @@ export function InvoiceActivityTimeline({ activity }: InvoiceActivityTimelinePro
                       </div>
                     )}
                     {/* Payment amount */}
-                    {item.meta?.amount != null && item.meta.currency && (
+                    {item.meta && typeof item.meta.amount === 'string' && typeof item.meta.currency === 'string' && (
                       <p className="text-[11px] text-[#1a5c38] font-medium mt-0.5">
-                        {formatCurrency(item.meta.amount, item.meta.currency)}
+                        {formatCurrency(parseFloat(item.meta.amount), item.meta.currency as 'IDR' | 'USD')}
                       </p>
                     )}
                     <p className="text-[11px] text-[#7a8fa3] mt-1">
-                      {item.actor} · {formatDateTime(item.timestamp)}
+                      {item.user?.name ?? 'System'} · {formatDateTime(item.timestamp)}
                     </p>
                   </div>
                 </div>

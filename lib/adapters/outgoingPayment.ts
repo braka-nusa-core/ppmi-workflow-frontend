@@ -1,152 +1,127 @@
 /**
- * Outgoing Payment adapters — map raw backend AP records to frontend
- * shapes, and map frontend create payloads to backend payload shapes.
- *
- * Same pattern as lib/adapters/policy.ts / rfi.ts / payment.ts.
- *
- * Also assembles per-insurer obligation data (ceiling = invoice total
- * x share%) from Policy Placement's leader/member records, since the
- * Outgoing Payment API itself doesn't return this — it's derived by
- * combining this module's own data with Policy's, per the Migration
- * Blueprint's explicit guidance (§6.7) that this cross-reference is
- * necessary and expected, not a scope violation.
+ * Outgoing Payment adapters — map raw backend AP records to frontend shapes.
+ * Phase 4B: policy-scoped, participant-grouped.
  */
 
 import type {
-  OutgoingPaymentListItem,
-  OutgoingPaymentDocument,
-  InsurerObligation,
+  PolicyParticipantWithPayment,
+  OutgoingPaymentItem,
+  OutgoingInstallmentItem,
+  OutgoingPaymentListResponse,
   CreateOutgoingPaymentPayload,
-  OutgoingPaymentFilters,
+  UpdateOutgoingPaymentPayload,
+  CreateOutgoingInstallmentPayload,
 } from '@/types/outgoingPayment'
 import type {
+  BackendOutgoingPaymentListResponse,
+  BackendPolicyParticipantWithPayment,
   BackendOutgoingPaymentItem,
+  BackendOutgoingInstallmentItem,
   BackendCreateOutgoingPaymentPayload,
-  BackendOutgoingPaymentQueryParams,
+  BackendUpdateOutgoingPaymentPayload,
+  BackendCreateOutgoingInstallmentPayload,
 } from '@/types/backend/outgoingPayment'
-import type { PolicyParticipant } from '@/types/policy'
-
-function toISO(v: string | Date | null | undefined): string {
-  if (!v) return ''
-  if (v instanceof Date) return v.toISOString()
-  return v
-}
-
-function dateInputToISO(dateStr: string | undefined | null): string | undefined {
-  if (!dateStr) return undefined
-  if (dateStr.includes('T')) return dateStr
-  return `${dateStr}T00:00:00.000Z`
-}
 
 // ════════════════════════════════════════════════════════════════
 // RESPONSE ADAPTERS  (backend → frontend)
 // ════════════════════════════════════════════════════════════════
 
-export function mapOutgoingPaymentListItem(item: BackendOutgoingPaymentItem): OutgoingPaymentListItem {
+function adaptInstallment(backend: BackendOutgoingInstallmentItem): OutgoingInstallmentItem {
   return {
-    id:                   item.id,
-    docNumber:            item.id,
-    invoiceId:            item.invoiceId,
-    invoiceNumber:        item.invoice?.invoiceNumber ?? item.invoiceId,
-    insuredName:          item.invoice?.insured ?? '—',
-    insuranceCompanyId:   item.insuranceCompanyId,
-    insuranceCompanyName: item.insuranceCompany?.name ?? item.insuranceCompanyId,
-    paymentDate:          toISO(item.paymentDate),
-    amount:               item.amount,
-    bankReference:        item.bankReference,
-    status:               item.status,
-    createdAt:            toISO(item.createdAt),
+    id:               backend.id,
+    paymentId:        backend.outgoingPaymentId,
+    installmentOrder: backend.installmentOrder,
+    amount:           backend.amount,
+    amountInWords:    backend.amountInWords,
+    paymentDate:      backend.paymentDate,
+    notes:            backend.notes,
+    proofUrl:         backend.proofUrl,
+    createdAt:        backend.createdAt,
   }
 }
 
-export function mapOutgoingPaymentDetail(item: BackendOutgoingPaymentItem): OutgoingPaymentDocument {
+function adaptPayment(backend: BackendOutgoingPaymentItem): OutgoingPaymentItem {
   return {
-    ...mapOutgoingPaymentListItem(item),
-    createdBy: item.createdBy,
-    updatedAt: toISO(item.updatedAt),
+    id:            backend.id,
+    participantId: backend.policyParticipantId,
+    amount:        backend.amount,
+    amountInWords: backend.amountInWords,
+    currency:      backend.currency,
+    notes:         backend.notes,
+    status:        backend.status,
+    installments:  backend.installments.map(adaptInstallment),
+    paid:          backend.paid,
+    createdAt:     backend.createdAt,
+    updatedAt:     backend.updatedAt,
   }
 }
 
-/**
- * Compute each insurer's payment obligation for an invoice from
- * Policy Placement's participants (leader + members) and the
- * invoice's total amount, then subtract any existing AP rows against
- * that insurer to get the remaining balance.
- *
- * ceiling = invoice.totalAmount * sharePercentage / 100 — matches the
- * spec's business rule exactly ("Jumlah pembayaran tidak boleh
- * melebihi nilai share masing-masing perusahaan asuransi").
- */
-export function computeInsurerObligations(
-  participants: PolicyParticipant[],
-  invoiceTotalAmount: number,
-  existingPayments: OutgoingPaymentListItem[]
-): InsurerObligation[] {
-  return participants.map((p) => {
-    const obligationAmount = Math.round((invoiceTotalAmount * p.sharePercentage) / 100)
-    const paidAmount = existingPayments
-      .filter((pay) => pay.insuranceCompanyId === p.insuranceCompanyId)
-      .reduce((sum, pay) => sum + pay.amount, 0)
-    const remainingAmount = Math.max(0, obligationAmount - paidAmount)
+export function adaptPolicyParticipantWithPaymentFromBackend(
+  backend: BackendPolicyParticipantWithPayment
+): PolicyParticipantWithPayment {
+  return {
+    id:               backend.id,
+    quotationId:      backend.quotationId,
+    orderNo:          backend.orderNo,
+    role:             backend.role,
+    share:            backend.share,
+    suggestedAmount:  backend.suggestedAmount,
+    insuranceCompany: {
+      id:   backend.insuranceCompany.id,
+      code: backend.insuranceCompany.code,
+      name: backend.insuranceCompany.name,
+    },
+    outgoingPayment: backend.outgoingPayment ? adaptPayment(backend.outgoingPayment) : null,
+    createdAt:       backend.createdAt,
+  }
+}
 
-    let status: InsurerObligation['status'] = 'WAITING_PAYMENT'
-    if (remainingAmount <= 0 && paidAmount > 0) status = 'FULLY_PAID'
-    else if (paidAmount > 0) status = 'PARTIAL_PAYMENT'
-
-    return {
-      insuranceCompanyId:   p.insuranceCompanyId,
-      insuranceCompanyName: p.insuranceCompanyName ?? p.insuranceCompanyId,
-      role:                 p.role,
-      sharePercentage:      p.sharePercentage,
-      obligationAmount,
-      paidAmount,
-      remainingAmount,
-      status,
-    }
-  })
+export function adaptOutgoingPaymentListResponse(
+  backend: BackendOutgoingPaymentListResponse
+): OutgoingPaymentListResponse {
+  return {
+    policyId:     backend.policyId,
+    invoice:      backend.invoice ? {
+      id:            backend.invoice.id,
+      invoiceNumber: backend.invoice.invoiceNumber,
+      currency:      backend.invoice.currency,
+      nettPremium:   backend.invoice.nettPremium,
+    } : null,
+    participants: backend.participants.map(adaptPolicyParticipantWithPaymentFromBackend),
+  }
 }
 
 // ════════════════════════════════════════════════════════════════
 // REQUEST ADAPTERS  (frontend → backend)
 // ════════════════════════════════════════════════════════════════
 
-export function mapCreateOutgoingPaymentPayload(
+export function adaptCreateOutgoingPaymentPayload(
   payload: CreateOutgoingPaymentPayload
 ): BackendCreateOutgoingPaymentPayload {
   return {
-    invoiceId:          payload.invoiceId,
-    insuranceCompanyId: payload.insuranceCompanyId,
-    paymentDate:        dateInputToISO(payload.paymentDate) ?? payload.paymentDate,
-    amount:             Math.round(payload.amount),
-    bankReference:      payload.bankReference,
+    policyParticipantId: payload.policyParticipantId,
+    amount:              payload.amount,
+    currency:            payload.currency,
+    notes:               payload.notes,
   }
 }
 
-export function mapOutgoingPaymentQueryParams(
-  filters: OutgoingPaymentFilters & { page?: number }
-): BackendOutgoingPaymentQueryParams {
-  const params: BackendOutgoingPaymentQueryParams = {}
-  if (filters.search)             params.search             = filters.search
-  if (filters.status)             params.status             = filters.status
-  if (filters.invoiceId)          params.invoiceId          = filters.invoiceId
-  if (filters.insuranceCompanyId) params.insuranceCompanyId = filters.insuranceCompanyId
-  if (filters.page)               params.page               = String(filters.page)
-  return params
+export function adaptUpdateOutgoingPaymentPayload(
+  payload: UpdateOutgoingPaymentPayload
+): BackendUpdateOutgoingPaymentPayload {
+  return {
+    amount:   payload.amount,
+    currency: payload.currency,
+    notes:    payload.notes,
+  }
 }
 
-// ─── Pagination adapter ───────────────────────────────────────────
-export function mapOutgoingPaymentListPagination(
-  items: OutgoingPaymentListItem[],
-  pagination: { page: number; limit: number; total: number; totalPages: number }
-) {
+export function adaptCreateOutgoingInstallmentPayload(
+  payload: CreateOutgoingInstallmentPayload
+): BackendCreateOutgoingInstallmentPayload {
   return {
-    success: true,
-    data:    items,
-    pagination: {
-      page:       pagination.page,
-      pageSize:   pagination.limit,
-      total:      pagination.total,
-      totalPages: pagination.totalPages,
-    },
+    amount:      payload.amount,
+    paymentDate: payload.paymentDate,
+    notes:       payload.notes,
   }
 }

@@ -33,6 +33,7 @@ import {
   buildNotPrinted, clean, decimal, emptyPrinted, isoDay, periodText, quotationText, splitBlocks,
   type PniTemplateRender, type PrintedSet, type TemplateGap,
 } from '../shared/fromPni'
+import { withSettingsSection } from '../shared/pniSettings'
 
 /** “This quotation is valid 30 days …” is fixed wording on the paper (M33). */
 const PAPER_VALIDITY_DAYS = 30
@@ -167,7 +168,7 @@ export function mapPniToMsig(d: PniQuotationDetail): PniTemplateRender<MsigDocum
   return {
     document: buildMsigDocumentWithOverrides(MSIG_TEMPLATE, data),
     gaps,
-    notPrinted: buildNotPrinted(d, printed),
+    notPrinted: withSettingsSection(buildNotPrinted(d, printed), d),
     template: {
       insurerName: MSIG_TEMPLATE.insurerName,
       templateId: MSIG_TEMPLATE.templateId,

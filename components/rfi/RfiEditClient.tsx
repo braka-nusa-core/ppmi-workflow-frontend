@@ -11,7 +11,7 @@ import { fetchRfiDetail, updateRfi } from '@/lib/api/rfi'
 import { Button } from '@/components/ui/Button'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { FormField, FormSection } from '@/components/form/FormField'
-import { Input } from '@/components/ui/Input'
+import { Input, Textarea } from '@/components/ui/Input'
 import { LoadingSkeleton } from '@/components/feedback/LoadingSkeleton'
 import { ErrorState } from '@/components/feedback/ErrorState'
 import { useToast } from '@/context/ToastContext'
@@ -33,13 +33,13 @@ export function RfiEditClient({ id }: RfiEditClientProps) {
 
   const form = useForm<UpdateRfiFormData>({
     resolver: zodResolver(updateRfiSchema),
-    defaultValues: { policyId: '' },
+    defaultValues: { notes: '' },
   })
 
   const { register, handleSubmit, reset, formState: { errors } } = form
 
   useEffect(() => {
-    if (rfi) reset({ policyId: rfi.policyId })
+    if (rfi) reset({ notes: rfi.notes ?? '' })
   }, [rfi, reset])
 
   const updateMutation = useMutation({
@@ -56,6 +56,8 @@ export function RfiEditClient({ id }: RfiEditClientProps) {
   })
 
   const onSubmit = (data: UpdateRfiFormData) => updateMutation.mutate(data)
+
+  const isEditable = rfi?.status === 'DRAFT' || rfi?.status === 'RETURNED_TO_TECHNICAL'
 
   if (isLoading) {
     return (
@@ -77,10 +79,10 @@ export function RfiEditClient({ id }: RfiEditClientProps) {
     <div className="flex flex-col h-full">
       <div className="page-container pb-0">
         <PageHeader
-          title={`Edit RFI ${rfi.id}`}
+          title={`Edit RFI ${rfi.requestNumber}`}
           breadcrumbs={[
             { label: 'Request For Invoice', href: ROUTES.rfi.list },
-            { label: rfi.id, href: ROUTES.rfi.detail(id) },
+            { label: rfi.requestNumber, href: ROUTES.rfi.detail(id) },
             { label: 'Edit' },
           ]}
         />
@@ -91,7 +93,19 @@ export function RfiEditClient({ id }: RfiEditClientProps) {
           <FormSection title="Request Details" columns={2}>
             <FormField label="Policy" className="col-span-2">
               <Input value={rfi.policyNumber ?? rfi.policyId} readOnly disabled className="bg-[#f7f9fb] cursor-not-allowed" />
-              <input type="hidden" {...register('policyId')} />
+            </FormField>
+
+            <FormField label="Status" className="col-span-2">
+              <Input value={rfi.status.replace(/_/g, ' ')} readOnly disabled className="bg-[#f7f9fb] cursor-not-allowed" />
+            </FormField>
+
+            <FormField label="Notes" className="col-span-2" error={errors.notes?.message}>
+              <Textarea
+                {...register('notes')}
+                placeholder="Optional notes about this request"
+                rows={3}
+                disabled={!isEditable}
+              />
             </FormField>
           </FormSection>
 
@@ -106,7 +120,12 @@ export function RfiEditClient({ id }: RfiEditClientProps) {
         <Button variant="ghost" size="sm" icon={<X size={13} />} onClick={() => router.push(ROUTES.rfi.detail(id))}>
           Cancel
         </Button>
-        <Button variant="primary" size="sm" icon={<Save size={13} />} loading={updateMutation.isPending} onClick={handleSubmit(onSubmit)}>
+        <Button
+          variant="primary" size="sm" icon={<Save size={13} />}
+          loading={updateMutation.isPending}
+          disabled={!isEditable}
+          onClick={handleSubmit(onSubmit)}
+        >
           Save Changes
         </Button>
       </div>

@@ -1,6 +1,6 @@
 /**
- * Invoice adapters — map raw backend response fields to frontend
- * InvoiceListItem / InvoiceDocument shapes, and map frontend
+ * Invoice adapters — map raw backend response (camelCase) to frontend
+ * InvoiceListItem / InvoiceDetail shapes, and map frontend
  * CreateInvoicePayload to BackendCreateInvoicePayload.
  *
  * All transformation logic lives here. lib/api/invoice.ts calls these.
@@ -9,137 +9,238 @@
 
 import type {
   InvoiceListItem,
-  InvoiceDocument,
+  InvoiceDetail,
   InvoiceStatus,
   CreateInvoicePayload,
   UpdateInvoicePayload,
   InvoiceFilters,
+  InvoiceItem,
+  InvoiceDocumentAttachment,
+  InvoiceDraft,
 } from '@/types/invoice'
 import type {
   BackendInvoiceListItem,
   BackendInvoiceDetail,
   BackendInvoiceStatus,
-  BackendInvoiceWritableStatus,
   BackendCreateInvoicePayload,
   BackendUpdateInvoicePayload,
   BackendInvoiceQueryParams,
+  BackendInvoiceItem,
+  BackendInvoiceDocument,
+  BackendInvoiceDraft,
+  BackendInvoicePreview,
 } from '@/types/backend/invoice'
 
 // ─── Date → ISO string (INBOUND: backend → frontend) ─────────────
-// Used when mapping backend response fields to frontend display values.
-// Passes strings through unchanged — backend already returns full ISO strings.
 function toISO(value: string | Date | null | undefined): string {
   if (!value) return ''
   if (value instanceof Date) return value.toISOString()
   return value
 }
 
+// ─── null → undefined for optional fields ─────────────────────────
+function optional<T>(value: T | null | undefined): T | undefined {
+  return value ?? undefined
+}
+
 // ─── Date → ISO-8601 DateTime (OUTBOUND: frontend → backend) ─────
-// Prisma requires full ISO-8601 DateTime strings (e.g. "2026-07-03T00:00:00.000Z").
-// HTML <input type="date"> produces "YYYY-MM-DD" — Prisma rejects this with
-// PrismaClientValidationError: "Expected ISO-8601 DateTime".
-// This function appends T00:00:00.000Z when a bare date string is detected.
-// Already-valid ISO strings (containing 'T') are passed through unchanged.
-// undefined/empty → undefined so optional fields are correctly omitted from PATCH body.
+// Prisma requires full ISO-8601 DateTime strings.
+// HTML <input type="date"> produces "YYYY-MM-DD" — append T00:00:00.000Z.
 function toOutboundDate(value: string | undefined): string | undefined {
   if (!value) return undefined
-  // Already a full ISO-8601 DateTime — pass through unchanged
   if (value.includes('T')) return value
-  // Bare "YYYY-MM-DD" from <input type="date"> — append midnight UTC
   return `${value}T00:00:00.000Z`
 }
 
-// ─── Currency: backend is free-text, frontend is a union ─────────
-// Same situation as QS — backend `currency` field has no enum
-// constraint in Prisma schema. Coerce to the closest match.
-function toFrontendCurrency(value: string): 'IDR' | 'USD' {
+// ─── Currency coercion ─────────────────────────────────────────────
+function toFrontendCurrency(value: string | undefined | null): 'IDR' | 'USD' {
+  if (!value) return 'IDR'
   const upper = value.toUpperCase().trim()
   return upper === 'USD' ? 'USD' : 'IDR'
 }
 
-// ─── Backend InvoiceStatus ↔ frontend InvoiceStatus ──────────────
-// Identical value sets now (both DRAFT/ISSUED/UNPAID/PARTIAL/PAID
-// per the latest Finance API Specification). Kept as explicit
-// pass-through functions so any future divergence is isolated here.
+// ─── Status mapping ───────────────────────────────────────────────
+// Backend: INVOICE_ISSUED | UNPAID | PARTIALLY_PAID | PAID
+// Frontend: INVOICE_ISSUED | UNPAID | PARTIALLY_PAID | PAID (identical)
 function toFrontendStatus(status: BackendInvoiceStatus): InvoiceStatus {
   return status as InvoiceStatus
-}
-function toBackendStatus(
-  status: InvoiceStatus | undefined
-): BackendInvoiceWritableStatus | undefined {
-  // Only DRAFT/ISSUED are writable via create/update — UNPAID/PARTIAL/
-  // PAID are payment-derived (set once Incoming Payment records exist),
-  // and Cancelled is a separate action only allowed pre-first-payment.
-  if (status !== 'DRAFT' && status !== 'ISSUED') return undefined
-  return status
 }
 
 // ════════════════════════════════════════════════════════════════
 // RESPONSE ADAPTERS  (backend → frontend)
 // ════════════════════════════════════════════════════════════════
 
-/** Map a single BackendInvoiceListItem → InvoiceListItem (one table row) */
+/** Map a single BackendInvoiceListItem → InvoiceListItem (table row) */
 export function mapInvoiceListItem(item: BackendInvoiceListItem): InvoiceListItem {
   return {
-    id:              item.id,
-    docNumber:       item.invoice_number,
-    voucherInvoiceNumber: item.voucher_invoice?.voucher_invoice_number ?? item.voucher_invoice_id,
-    insuredName:     item.insured,
-    currency:        toFrontendCurrency(item.currency),
-    totalAmount:     item.amount,
-    paidAmount:       0,          // not in Invoice response — derive later via Payment module
-    remainingAmount:  item.amount, // not in Invoice response — derive later via Payment module
-    dueDate:         toISO(item.due_date),
-    status:          toFrontendStatus(item.status),
-    paymentStatus:   'UNPAID',    // not in Invoice response — derive later via Payment module
-    createdAt:       toISO(item.created_at),
-    // division is not present on the backend Invoice model — left
-    // undefined; components already type this field as optional-safe
-    // via Division union, so this is a known gap (see invoice adapter
-    // notes). Cast kept minimal to avoid widening InvoiceListItem here.
-    division:        undefined as unknown as InvoiceListItem['division'],
+    id: item.id,
+    requestInvoiceId: item.requestInvoiceId,
+    requestInvoiceNumber: optional(item.requestInvoice?.requestNumber),
+    invoiceNumber: item.invoiceNumber,
+    issueDate: toISO(item.issueDate),
+    dueDate: toISO(item.dueDate),
+    currency: toFrontendCurrency(item.currency),
+    status: toFrontendStatus(item.status),
+    grandTotal: optional(item.grandTotal),
+    billToName: optional(item.billToName),
+    createdAt: toISO(item.createdAt),
+
+    // Deprecated — backward compat
+    docNumber: item.invoiceNumber,
+    totalAmount: optional(item.grandTotal),
   }
 }
 
-/** Map BackendInvoiceDetail → InvoiceDocument (detail page) */
-export function mapInvoiceDetail(item: BackendInvoiceDetail): InvoiceDocument {
+/** Map BackendInvoiceDetail → InvoiceDetail */
+export function mapInvoiceDetail(item: BackendInvoiceDetail): InvoiceDetail {
   return {
-    id:              item.id,
-    docNumber:       item.invoice_number,
-    division:        undefined as unknown as InvoiceDocument['division'],
-    status:          toFrontendStatus(item.status),
-    paymentStatus:   'UNPAID',
+    id: item.id,
+    requestInvoiceId: item.requestInvoiceId,
+    requestInvoiceNumber: optional(item.requestInvoice?.requestNumber),
+    invoiceNumber: item.invoiceNumber,
+    issueDate: toISO(item.issueDate),
+    dueDate: toISO(item.dueDate),
+    currency: toFrontendCurrency(item.currency),
+    status: toFrontendStatus(item.status),
 
-    voucherInvoiceId:      item.voucher_invoice_id,
-    voucherInvoiceNumber:  item.voucher_invoice?.voucher_invoice_number ?? item.voucher_invoice_id,
-    policyNumber:          item.voucher_invoice?.policy_number,
-    premium:               item.voucher_invoice?.premium,
-    insuranceCompanyName:  item.voucher_invoice?.insurance_company_name,
-    leaderName:            item.voucher_invoice?.leader_name,
-    memberNames:           item.voucher_invoice?.member_names,
+    // Snapshots
+    insuranceTypeLabel: optional(item.insuranceTypeLabel),
+    billToName: optional(item.billToName),
+    billToAddress: optional(item.billToAddress),
+    coverName: optional(item.coverName),
 
-    insuredName:     item.insured,
-    vesselName:      undefined,
-    billingAddress:  undefined,
-    billingContact:  undefined,
+    // Amounts
+    grossPremium: optional(item.grossPremium),
+    discount: optional(item.discount),
+    nettPremium: optional(item.nettPremium),
+    stampDutyPolicyCost: optional(item.stampDutyPolicyCost),
+    subtotal: optional(item.subtotal),
+    ppn: optional(item.ppn),
+    grandTotal: optional(item.grandTotal),
+    balanceDue: optional(item.balanceDue),
+    amountInWords: optional(item.amountInWords),
 
-    currency:        toFrontendCurrency(item.currency),
-    subtotal:        item.amount,
-    totalAmount:     item.amount,
-    paidAmount:      0,
-    remainingAmount: item.amount,
+    // Payment
+    paymentTermDays: optional(item.paymentTermDays),
+    paymentDetail: optional(item.paymentDetail),
 
-    issueDate:       toISO(item.invoice_date),
-    dueDate:         toISO(item.due_date),
+    // Bank
+    bankId: optional(item.bankId),
+    bankName: optional(item.bankName),
+    bankAccountName: optional(item.bankAccountName),
+    bankAccountNumber: optional(item.bankAccountNumber),
 
-    internalNotes:   item.remarks,
-    attachments:     [],
+    // Notes
+    notes: optional(item.notes),
+    signerName: optional(item.signerName),
+    signerTitle: optional(item.signerTitle),
 
-    createdBy:       '', // not in backend Invoice response — known gap, see adapter notes
-    createdAt:       toISO(item.created_at),
-    updatedBy:       undefined,
-    updatedAt:       toISO(item.updated_at),
-    activity:        [],
+    // Relations
+    items: (item.items ?? []).map(mapInvoiceItem),
+    documents: (item.documents ?? []).map(mapInvoiceDocument),
+    activity: [],
+
+    // Payment summary (from service.get() aggregation)
+    paymentSummary: item.paymentSummary
+      ? {
+          balanceDue: item.paymentSummary.balanceDue ?? null,
+          paidAmount: item.paymentSummary.paidAmount ?? null,
+          remaining: item.paymentSummary.remaining ?? null,
+        }
+      : undefined,
+
+    createdAt: toISO(item.createdAt),
+    updatedAt: toISO(item.updatedAt),
+
+    // Deprecated — backward compat
+    docNumber: item.invoiceNumber,
+    totalAmount: optional(item.grandTotal),
+    paidAmount: optional(item.paymentSummary?.paidAmount),
+    remainingAmount: optional(item.paymentSummary?.remaining),
+  }
+}
+
+/** Map BackendInvoiceItem → InvoiceItem */
+function mapInvoiceItem(item: BackendInvoiceItem): InvoiceItem {
+  return {
+    id: item.id,
+    description: item.description,
+    policyNumber: optional(item.policyNumber),
+    voyageFrom: optional(item.voyageFrom),
+    voyageTo: optional(item.voyageTo),
+    subjectInterest: optional(item.subjectInterest),
+    sailingStart: toISO(item.sailingStart) || undefined,
+    sailingEnd: toISO(item.sailingEnd) || undefined,
+    sumInsured: optional(item.sumInsured),
+    rate: optional(item.rate),
+    total: optional(item.total),
+  }
+}
+
+/** Map BackendInvoiceDocument → InvoiceDocumentAttachment */
+function mapInvoiceDocument(doc: BackendInvoiceDocument): InvoiceDocumentAttachment {
+  return {
+    id: doc.id,
+    documentType: doc.documentType,
+    fileName: optional(doc.fileName),
+    url: optional(doc.url),
+    createdAt: toISO(doc.createdAt),
+  }
+}
+
+/** Map BackendInvoiceDraft → InvoiceDraft */
+export function mapInvoiceDraft(draft: BackendInvoiceDraft): InvoiceDraft {
+  return {
+    requestInvoiceId: draft.requestInvoiceId,
+    policyId: draft.policyId,
+    quotationId: draft.quotationId,
+    invoiceNumber: draft.invoiceNumber,
+    issueDate: draft.issueDate,
+    dueDate: draft.dueDate,
+    currency: toFrontendCurrency(draft.currency),
+    insuranceTypeLabel: optional(draft.insuranceTypeLabel) ?? '',
+    billToName: optional(draft.billToName) ?? '',
+    billToAddress: optional(draft.billToAddress) ?? '',
+    coverName: optional(draft.coverName) ?? '',
+    items: (draft.items ?? []).map(mapInvoiceItemInput),
+    grossPremium: optional(draft.grossPremium) ?? '',
+    discount: optional(draft.discount) ?? '',
+    nettPremium: optional(draft.nettPremium) ?? '',
+    stampDutyPolicyCost: optional(draft.stampDutyPolicyCost) ?? '',
+    balanceDue: optional(draft.balanceDue) ?? '',
+    amountInWords: draft.amountInWords,
+    paymentTermDays: draft.paymentTermDays ?? null,
+    paymentDetail: optional(draft.paymentDetail) ?? null,
+    bankId: null,
+  }
+}
+
+/** Map BackendInvoicePreview → frontend preview shape */
+export function mapInvoicePreview(preview: BackendInvoicePreview) {
+  return {
+    items: (preview.items ?? []).map(mapInvoiceItemInput),
+    grossPremium: preview.grossPremium,
+    discount: preview.discount,
+    nettPremium: preview.nettPremium,
+    stampDutyPolicyCost: preview.stampDutyPolicyCost,
+    balanceDue: preview.balanceDue,
+    amountInWords: preview.amountInWords,
+  }
+}
+
+function mapInvoiceItemInput(item: any): InvoiceItem {
+  return {
+    id: item.id,
+    description: item.description,
+    policyNumber: optional(item.policyNumber),
+    voyageFrom: optional(item.voyageFrom),
+    voyageTo: optional(item.voyageTo),
+    subjectInterest: optional(item.subjectInterest),
+    sailingStart: toISO(item.sailingStart) || undefined,
+    sailingEnd: toISO(item.sailingEnd) || undefined,
+    sumInsured: optional(item.sumInsured),
+    rate: optional(item.rate),
+    total: optional(item.total),
   }
 }
 
@@ -147,115 +248,96 @@ export function mapInvoiceDetail(item: BackendInvoiceDetail): InvoiceDocument {
 // REQUEST ADAPTERS  (frontend → backend)
 // ════════════════════════════════════════════════════════════════
 
-/**
- * Map frontend CreateInvoicePayload → BackendCreateInvoicePayload.
- *
- * Fields with no backend equivalent are dropped silently:
- *   division, vesselName, billingAddress, billingContact, taxRate,
- *   discount, paymentTerms, bankInfo (none exist in the Prisma
- *   Invoice model).
- *
- * `invoice_number` is required by the backend but has no source field
- * on CreateInvoicePayload yet — falls back to a generated placeholder
- * until the Create form is updated to collect it.
- */
+/** Map filters → query params */
+export function mapInvoiceQueryParams(
+  filters: InvoiceFilters & { page?: number; limit?: number }
+): BackendInvoiceQueryParams {
+  return {
+    ...(filters.status && { status: filters.status }),
+    ...(filters.currency && { currency: filters.currency }),
+    ...(filters.requestInvoiceId && { requestInvoiceId: filters.requestInvoiceId }),
+    ...(filters.q && { q: filters.q }),
+    ...(filters.page && { page: filters.page }),
+    ...(filters.limit && { limit: filters.limit }),
+  }
+}
+
+/** Map CreateInvoicePayload → BackendCreateInvoicePayload */
 export function mapCreateInvoicePayload(
   payload: CreateInvoicePayload
 ): BackendCreateInvoicePayload {
   return {
-    voucher_invoice_id: payload.voucherInvoiceId, // was qs_id — Invoice now originates from Voucher Invoice
-    invoice_number: `INV-${Date.now()}`, // placeholder — replace once form collects this
-    invoice_date:   toOutboundDate(payload.issueDate)!, // YYYY-MM-DD → ISO-8601 DateTime
-    due_date:       toOutboundDate(payload.dueDate)!,   // YYYY-MM-DD → ISO-8601 DateTime
-    insured:        payload.insuredName,
-    amount:         Math.round(payload.subtotal), // backend expects integer
-    currency:       payload.currency,
-    status:         'DRAFT',
-    remarks:        payload.internalNotes || '-',  // backend requires min(1)
+    invoiceNumber: payload.invoiceNumber,
+    issueDate: toOutboundDate(typeof payload.issueDate === 'string' ? payload.issueDate : undefined),
+    dueDate: toOutboundDate(typeof payload.dueDate === 'string' ? payload.dueDate : undefined),
+    paymentTermDays: payload.paymentTermDays,
+    currency: payload.currency,
+    insuranceTypeLabel: payload.insuranceTypeLabel,
+    billToName: payload.billToName,
+    billToAddress: payload.billToAddress,
+    coverName: payload.coverName,
+    items: payload.items?.map((item) => ({
+      description: item.description,
+      policyNumber: item.policyNumber ?? null,
+      voyageFrom: item.voyageFrom ?? null,
+      voyageTo: item.voyageTo ?? null,
+      subjectInterest: item.subjectInterest ?? null,
+      sailingStart: item.sailingStart ? String(item.sailingStart) : null,
+      sailingEnd: item.sailingEnd ? String(item.sailingEnd) : null,
+      sumInsured: item.sumInsured ?? null,
+      rate: item.rate ?? null,
+      total: item.total ?? null,
+    })),
+    discount: payload.discount,
+    stampDutyPolicyCost: payload.stampDutyPolicyCost,
+    bankId: payload.bankId,
+    paymentDetail: payload.paymentDetail,
+    notes: payload.notes,
+    signerName: payload.signerName,
+    signerTitle: payload.signerTitle,
   }
 }
 
-/**
- * Map frontend UpdateInvoicePayload → BackendUpdateInvoicePayload.
- * Only includes fields that are actually present (undefined = omit from PATCH body).
- */
+/** Map UpdateInvoicePayload → BackendUpdateInvoicePayload */
 export function mapUpdateInvoicePayload(
   payload: UpdateInvoicePayload
 ): BackendUpdateInvoicePayload {
   const result: BackendUpdateInvoicePayload = {}
 
-  if (payload.status)              result.status       = toBackendStatus(payload.status)
-  if (payload.insuredName)         result.insured      = payload.insuredName
-  if (payload.currency)            result.currency     = payload.currency
-  if (payload.issueDate)           result.invoice_date = toOutboundDate(payload.issueDate) // YYYY-MM-DD → ISO-8601
-  if (payload.dueDate)             result.due_date     = toOutboundDate(payload.dueDate)     // YYYY-MM-DD → ISO-8601
-  if (payload.internalNotes)       result.remarks      = payload.internalNotes
-  if (payload.subtotal != null)    result.amount       = Math.round(payload.subtotal)
+  if (payload.invoiceNumber !== undefined) result.invoiceNumber = payload.invoiceNumber
+  if (payload.issueDate !== undefined) {
+    result.issueDate = toOutboundDate(typeof payload.issueDate === 'string' ? payload.issueDate : undefined)
+  }
+  if (payload.dueDate !== undefined) {
+    result.dueDate = toOutboundDate(typeof payload.dueDate === 'string' ? payload.dueDate : undefined)
+  }
+  if (payload.paymentTermDays !== undefined) result.paymentTermDays = payload.paymentTermDays
+  if (payload.currency !== undefined) result.currency = payload.currency
+  if (payload.insuranceTypeLabel !== undefined) result.insuranceTypeLabel = payload.insuranceTypeLabel
+  if (payload.billToName !== undefined) result.billToName = payload.billToName
+  if (payload.billToAddress !== undefined) result.billToAddress = payload.billToAddress
+  if (payload.coverName !== undefined) result.coverName = payload.coverName
+  if (payload.items !== undefined) {
+    result.items = payload.items.map((item) => ({
+      description: item.description,
+      policyNumber: item.policyNumber ?? null,
+      voyageFrom: item.voyageFrom ?? null,
+      voyageTo: item.voyageTo ?? null,
+      subjectInterest: item.subjectInterest ?? null,
+      sailingStart: item.sailingStart ? String(item.sailingStart) : null,
+      sailingEnd: item.sailingEnd ? String(item.sailingEnd) : null,
+      sumInsured: item.sumInsured ?? null,
+      rate: item.rate ?? null,
+      total: item.total ?? null,
+    }))
+  }
+  if (payload.discount !== undefined) result.discount = payload.discount
+  if (payload.stampDutyPolicyCost !== undefined) result.stampDutyPolicyCost = payload.stampDutyPolicyCost
+  if (payload.bankId !== undefined) result.bankId = payload.bankId
+  if (payload.paymentDetail !== undefined) result.paymentDetail = payload.paymentDetail
+  if (payload.notes !== undefined) result.notes = payload.notes
+  if (payload.signerName !== undefined) result.signerName = payload.signerName
+  if (payload.signerTitle !== undefined) result.signerTitle = payload.signerTitle
 
   return result
-}
-
-/**
- * Map frontend InvoiceFilters (+ pagination/sort) → BackendInvoiceQueryParams.
- * Conversions: pageSize→limit, sortDir→sort_order, sortBy→sort_by
- * (validated against backend's allowed sort fields).
- * Note: filtering by linked Voucher Invoice (voucher_invoice_id, was
- * qs_id) is supported by the backend query params but not yet exposed
- * as a frontend filter field — added to BackendInvoiceQueryParams for
- * when that's needed.
- */
-export function mapInvoiceQueryParams(
-  filters: InvoiceFilters & {
-    page?: number
-    pageSize?: number
-    sortBy?: string
-    sortDir?: 'asc' | 'desc'
-  }
-): BackendInvoiceQueryParams {
-  const SORT_FIELD_MAP: Record<string, string> = {
-    docNumber:    'invoice_number',
-    insuredName:  'insured',
-    totalAmount:  'amount',
-    dueDate:      'due_date',
-    createdAt:    'created_at',
-    updatedAt:    'updated_at',
-  }
-
-  const params: BackendInvoiceQueryParams = {}
-
-  if (filters.search)   params.search     = filters.search
-  if (filters.status)   params.status     = filters.status
-  if (filters.page)     params.page       = String(filters.page)
-  if (filters.pageSize) params.limit      = String(filters.pageSize)
-  if (filters.sortDir)  params.sort_order = filters.sortDir
-  if (filters.sortBy && SORT_FIELD_MAP[filters.sortBy]) {
-    params.sort_by = SORT_FIELD_MAP[filters.sortBy]
-  }
-
-  return params
-}
-
-// ─── Pagination adapter ───────────────────────────────────────────
-/**
- * Convert backend pagination (items + total_pages + current_page) to
- * frontend PaginatedResponse shape (page/pageSize/total/totalPages).
- * Backend does not return a total item count — estimated as
- * totalPages * pageSize (may be slightly high on the last page).
- */
-export function mapInvoiceListPagination(
-  items: InvoiceListItem[],
-  totalPages: number,
-  currentPage: number,
-  pageSize: number
-) {
-  return {
-    success: true,
-    data:    items,
-    pagination: {
-      page:       currentPage,
-      pageSize,
-      total:      totalPages * pageSize,
-      totalPages,
-    },
-  }
 }

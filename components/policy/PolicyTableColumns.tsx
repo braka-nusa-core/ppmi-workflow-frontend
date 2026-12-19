@@ -49,9 +49,10 @@ export function buildPolicyColumns(a: PolicyTableActionsConfig): ColumnDef<Polic
         ),
     },
     {
-      key: 'insured', header: 'Insured', minWidth: 160, sortable: true,
+      key: 'insured', header: 'Client / Insured', minWidth: 160, sortable: true,
+      // Backend policies carry the quotation's CLIENT only; the demo dataset carries the insured.
       render: (row) => (
-        <span className="text-[13px] font-medium text-[#18273a]">{row.insured ?? '—'}</span>
+        <span className="text-[13px] font-medium text-[#18273a]">{row.insured ?? row.clientName ?? '—'}</span>
       ),
     },
     {

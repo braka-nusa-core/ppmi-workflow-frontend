@@ -1,260 +1,200 @@
 'use client'
 
-import { useState, useEffect }        from 'react'
-import { useRouter }                   from 'next/navigation'
-import { useForm }                     from 'react-hook-form'
-import { zodResolver }                 from '@hookform/resolvers/zod'
-import { useQuery, useQueryClient }    from '@tanstack/react-query'
-import { Save, Send, X }              from 'lucide-react'
-import { notFound }                    from 'next/navigation'
+import { useState, useEffect } from 'react'
+import { useRouter } from 'next/navigation'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Save, X, AlertCircle } from 'lucide-react'
 import { createInvoiceSchema, type CreateInvoiceFormData } from '@/lib/validations/invoice'
-import { Button }                      from '@/components/ui/Button'
-import { PageHeader }                  from '@/components/layout/PageHeader'
-import { QSAttachmentUpload }          from '@/components/qs/QSAttachmentUpload'
-import { LoadingSkeleton }             from '@/components/feedback/LoadingSkeleton'
-import { ErrorState }                  from '@/components/feedback/ErrorState'
-import {
-  InvoiceInfoSection,
-  BillingInfoSection,
-  PaymentInfoSection,
-  BankInfoSection,
-  InvoiceNotesSection,
-} from './InvoiceFormSections'
-import { cn }                          from '@/lib/utils'
-import { fetchInvoiceDetail, updateInvoice, issueInvoice } from '@/lib/api/invoice'
+import { Button } from '@/components/ui/Button'
+import { PageHeader } from '@/components/layout/PageHeader'
+import { fetchInvoiceDetail, updateInvoice, previewInvoice } from '@/lib/api/invoice'
+import type { InvoicePreview } from '@/types/invoice'
+import { InvoiceFormSections } from './InvoiceFormSections'
+import { InvoicePreviewPanel } from './InvoicePreviewPanel'
 
-const SECTIONS = [
-  { id: 'invoice',   label: 'Invoice Info'   },
-  { id: 'billing',   label: 'Billing Info'   },
-  { id: 'payment',   label: 'Payment Info'   },
-  { id: 'bank',      label: 'Bank Info'      },
-  { id: 'documents', label: 'Documents'      },
-  { id: 'notes',     label: 'Notes'          },
-]
+interface Props {
+  id: string
+}
 
-export function InvoiceEditClient({ id }: { id: string }) {
-  const router  = useRouter()
-  const qc      = useQueryClient()
-
-  const [isSaving,      setSaving]     = useState(false)
-  const [isSubmitting,  setSubmitting] = useState(false)
-  const [activeSection, setActive]     = useState('invoice')
-  const [apiError,      setApiError]   = useState<string | null>(null)
-  const [isPopulated,   setPopulated]  = useState(false)
+export function InvoiceEditClient({ id }: Props) {
+  const router = useRouter()
+  const qc = useQueryClient()
+  const [apiError, setApiError] = useState<string | null>(null)
+  const [preview, setPreview] = useState<InvoicePreview | null>(null)
 
   const form = useForm<CreateInvoiceFormData>({
     resolver: zodResolver(createInvoiceSchema),
+    defaultValues: {
+      currency: 'IDR',
+      paymentTermDays: 14,
+      items: [],
+      issueDate: new Date(),
+    },
   })
 
-  const { handleSubmit, formState: { errors }, reset } = form
-  const errorCount = Object.keys(errors).length
+  const { handleSubmit, formState: { errors }, setValue, watch, reset } = form
+  const formValues = watch()
 
-  // ── Fetch existing invoice ──────────────────────────────────────
-  const { data: invoice, isLoading, isError, refetch } = useQuery({
+  // Fetch existing invoice
+  const { data: invoice, isLoading } = useQuery({
     queryKey: ['invoice-detail', id],
-    queryFn:  () => fetchInvoiceDetail(id),
+    queryFn: () => fetchInvoiceDetail(id),
   })
 
-  // ── Guard: only DRAFT can be edited ──────────────────────────────
-  // Redirect to detail if status is not editable
+  // Populate form from existing invoice
   useEffect(() => {
     if (!invoice) return
-    if (invoice.status !== 'DRAFT') {
-      notFound()
-    }
-  }, [invoice])
-
-  // ── Populate form once data loads ───────────────────────────────
-  useEffect(() => {
-    if (!invoice || isPopulated) return
     reset({
-      voucherInvoiceId: invoice.voucherInvoiceId ?? '',
-      division:       invoice.division,
-      insuredName:    invoice.insuredName,
-      vesselName:     invoice.vesselName     ?? '',
-      billingAddress: invoice.billingAddress ?? '',
-      billingContact: invoice.billingContact ?? '',
-      currency:       invoice.currency,
-      subtotal:       invoice.subtotal,
-      issueDate:      invoice.issueDate?.slice(0, 10) ?? '',
-      dueDate:        invoice.dueDate?.slice(0, 10)   ?? '',
-      internalNotes:  invoice.internalNotes  ?? '',
+      invoiceNumber: invoice.invoiceNumber,
+      issueDate: new Date(invoice.issueDate ?? new Date()),
+      dueDate: new Date(invoice.dueDate ?? new Date()),
+      paymentTermDays: invoice.paymentTermDays ?? 14,
+      currency: invoice.currency,
+      insuranceTypeLabel: invoice.insuranceTypeLabel ?? undefined,
+      billToName: invoice.billToName ?? '',
+      billToAddress: invoice.billToAddress ?? undefined,
+      coverName: invoice.coverName ?? undefined,
+      items: invoice.items?.map((item) => ({
+        description: item.description,
+        policyNumber: item.policyNumber ?? undefined,
+        voyageFrom: item.voyageFrom ?? undefined,
+        voyageTo: item.voyageTo ?? undefined,
+        subjectInterest: item.subjectInterest ?? undefined,
+        sailingStart: item.sailingStart ? new Date(item.sailingStart) : undefined,
+        sailingEnd: item.sailingEnd ? new Date(item.sailingEnd) : undefined,
+        sumInsured: item.sumInsured ?? undefined,
+        rate: item.rate ?? undefined,
+        total: item.total ?? undefined,
+      })) ?? [],
+      discount: invoice.discount ?? undefined,
+      stampDutyPolicyCost: invoice.stampDutyPolicyCost ?? undefined,
+      bankId: invoice.bankId ?? undefined,
+      paymentDetail: invoice.paymentDetail ?? undefined,
+      notes: invoice.notes ?? undefined,
+      signerName: invoice.signerName ?? undefined,
+      signerTitle: invoice.signerTitle ?? undefined,
     })
-    setPopulated(true)
-  }, [invoice, isPopulated, reset])
-
-  // ── Shared invalidation ─────────────────────────────────────────
-  const invalidate = async () => {
-    await Promise.all([
-      qc.invalidateQueries({ queryKey: ['invoice-detail', id] }),
-      qc.invalidateQueries({ queryKey: ['invoice-list'] }),
-    ])
-  }
-
-  // ── Save changes (PATCH, keep existing status) ──────────────────
-  const handleSave = async () => {
-    setSaving(true)
-    setApiError(null)
-    try {
-      const values = form.getValues()
-      await updateInvoice(id, {          // PATCH /invoices/:id
-        insuredName:   values.insuredName,
-        currency:      values.currency,
-        issueDate:     values.issueDate,
-        dueDate:       values.dueDate,
-        subtotal:      values.subtotal,
-        internalNotes: values.internalNotes,
+    // Set initial preview from existing amounts
+    if (invoice.grandTotal) {
+      setPreview({
+        items: invoice.items ?? [],
+        grossPremium: invoice.grossPremium ?? null,
+        discount: invoice.discount ?? null,
+        nettPremium: invoice.nettPremium ?? null,
+        stampDutyPolicyCost: invoice.stampDutyPolicyCost ?? null,
+        balanceDue: invoice.balanceDue ?? null,
+        amountInWords: invoice.amountInWords ?? '',
       })
-      await invalidate()
-      router.push(`/dashboard/invoice/${id}`)
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to save changes. Please try again.'
-      setApiError(msg)
-    } finally { setSaving(false) }
-  }
+    }
+  }, [invoice, reset])
 
-  // ── Save & Issue (PATCH fields + transition to ISSUED) ──────────
-  const onSubmit = async (data: CreateInvoiceFormData) => {
-    setSubmitting(true)
+  // Live preview
+  useEffect(() => {
+    const timer = setTimeout(async () => {
+      if (!formValues.items?.length || !formValues.billToName || !formValues.currency) return
+      try {
+        const result = await previewInvoice({
+          ...formValues,
+          issueDate: formValues.issueDate ?? new Date(),
+        })
+        setPreview(result)
+      } catch {
+        // Silently fail preview
+      }
+    }, 500)
+    return () => clearTimeout(timer)
+  }, [formValues])
+
+  const updateMutation = useMutation({
+    mutationFn: (data: CreateInvoiceFormData) => updateInvoice(id, data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['invoice-detail', id] })
+      qc.invalidateQueries({ queryKey: ['invoice-list'] })
+      router.push(`/dashboard/invoice/${id}`)
+    },
+    onError: (err: Error) => setApiError(err.message),
+  })
+
+  const onSubmit = (data: CreateInvoiceFormData) => {
     setApiError(null)
-    try {
-      // First patch the latest field values, then transition to ISSUED
-      await updateInvoice(id, {
-        insuredName:   data.insuredName,
-        currency:      data.currency,
-        issueDate:     data.issueDate,
-        dueDate:       data.dueDate,
-        subtotal:      data.subtotal,
-        internalNotes: data.internalNotes,
-      })
-      await issueInvoice(id)             // PATCH /invoices/:id { status: 'ISSUED' }
-      await invalidate()
-      router.push(`/dashboard/invoice/${id}`)
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to issue invoice. Please try again.'
-      setApiError(msg)
-    } finally { setSubmitting(false) }
+    updateMutation.mutate(data)
   }
 
-  const scrollTo = (id: string) => {
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    setActive(id)
-  }
-
-  // ── Loading / error states ──────────────────────────────────────
-  if (isLoading) return <div className="flex items-center justify-center h-64"><LoadingSkeleton /></div>
-
-  if (isError || !invoice) {
+  if (isLoading) {
     return (
-      <ErrorState
-        message="Failed to load invoice"
-        description="An error occurred while loading this invoice for editing."
-        onRetry={() => refetch()}
-      />
+      <div className="page-container">
+        <p className="text-sm text-gray-500">Loading...</p>
+      </div>
+    )
+  }
+
+  if (!invoice) {
+    return (
+      <div className="page-container">
+        <p className="text-sm text-red-600">Invoice not found</p>
+      </div>
     )
   }
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col h-screen">
       <div className="page-container pb-0">
         <PageHeader
-          title={`Edit ${invoice.docNumber}`}
-          description="Update invoice information"
+          title="Edit Invoice"
+          description={invoice.invoiceNumber}
           breadcrumbs={[
             { label: 'Invoice', href: '/dashboard/invoice' },
-            { label: invoice.docNumber, href: `/dashboard/invoice/${invoice.id}` },
+            { label: invoice.invoiceNumber, href: `/dashboard/invoice/${id}` },
             { label: 'Edit' },
           ]}
         />
       </div>
 
-      <div className="flex flex-1 min-h-0 gap-0">
-        {/* Section nav */}
-        <div
-          className="w-[188px] flex-shrink-0 border-r border-[#edf1f5] py-4 px-3 sticky top-[56px] h-fit"
-          style={{ background: '#f7f9fb' }}
-        >
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-[#7a8fa3] mb-2 px-2">Sections</p>
-          {SECTIONS.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => scrollTo(s.id)}
-              className={cn(
-                'w-full text-left px-2 py-1.5 rounded text-[12px] font-medium transition-colors duration-100',
-                activeSection === s.id
-                  ? 'text-[#123d6b] bg-[#e8f3fb]'
-                  : 'text-[#3a5068] hover:text-[#18273a] hover:bg-[#edf1f5]'
-              )}
-            >
-              {s.label}
-            </button>
-          ))}
-          {errorCount > 0 && (
-            <div className="mt-4 px-2 py-2 rounded-md bg-[#fdecea] border border-[#f0a0a0]">
-              <p className="text-[11px] font-semibold text-[#8c1f1f]">
-                {errorCount} field{errorCount > 1 ? 's' : ''} need attention
+      <div className="flex-1 flex flex-col lg:flex-row min-h-0">
+        {/* LEFT: Form */}
+        <div className="flex-1 overflow-y-auto page-container py-6">
+          {apiError && (
+            <div className="flex items-start gap-2 px-4 py-3 mb-6 rounded-lg bg-red-50 border border-red-200">
+              <AlertCircle size={16} className="text-red-600 mt-0.5" />
+              <p className="text-sm text-red-800">{apiError}</p>
+            </div>
+          )}
+
+          {/* Edit blocked warning */}
+          {invoice.status !== 'INVOICE_ISSUED' && invoice.status !== 'UNPAID' && (
+            <div className="flex items-start gap-2 px-4 py-3 mb-6 rounded-lg bg-yellow-50 border border-yellow-200">
+              <AlertCircle size={16} className="text-yellow-600 mt-0.5" />
+              <p className="text-sm text-yellow-800">
+                Invoice has payments and can no longer be edited.
               </p>
             </div>
           )}
-        </div>
 
-        {/* Form */}
-        <div className="flex-1 overflow-y-auto page-container pt-6">
+          <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+            <InvoiceFormSections form={form} />
 
-          {/* API error banner */}
-          {apiError && (
-            <div className="flex items-start gap-2.5 px-4 py-3 rounded-lg mb-6"
-              style={{ background: '#fdecea', border: '1px solid #f0a0a0' }}>
-              <p className="text-[12px] font-semibold text-[#8c1f1f]">{apiError}</p>
+            <div className="flex items-center justify-between pt-6 border-t">
+              <Button variant="ghost" icon={<X size={14} />} onClick={() => router.push(`/dashboard/invoice/${id}`)}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                icon={<Save size={14} />}
+                loading={updateMutation.isPending}
+                disabled={invoice.status !== 'INVOICE_ISSUED' && invoice.status !== 'UNPAID'}
+              >
+                Save Changes
+              </Button>
             </div>
-          )}
-
-          <form onSubmit={handleSubmit(onSubmit)} noValidate>
-            <div className="flex flex-col gap-0 divide-y divide-[#f0f4f7]">
-              <div id="invoice"   className="pb-8">
-                <InvoiceInfoSection form={form} linkedVoucherNumber={invoice.voucherInvoiceNumber} />
-              </div>
-              <div id="billing"   className="py-8"><BillingInfoSection  form={form} /></div>
-              <div id="payment"   className="py-8"><PaymentInfoSection  form={form} /></div>
-              <div id="bank"      className="py-8"><BankInfoSection     form={form} /></div>
-              <div id="documents" className="py-8">
-                <div className="mb-4 pb-3 border-b border-[#edf1f5]">
-                  <h4 className="text-[13px] font-semibold text-[#18273a]">Attachments</h4>
-                  <p className="text-[11px] text-[#7a8fa3] mt-0.5">Manage existing attachments or upload new files.</p>
-                </div>
-                <QSAttachmentUpload />
-              </div>
-              <div id="notes" className="py-8"><InvoiceNotesSection form={form} /></div>
-            </div>
-            <div className="h-20" />
           </form>
         </div>
-      </div>
 
-      {/* Sticky footer */}
-      <div
-        className="sticky bottom-0 z-30 flex items-center justify-between px-6 py-3"
-        style={{
-          background: 'rgba(255,255,255,0.96)',
-          backdropFilter: 'blur(8px)',
-          borderTop: '1px solid #d5e3ef',
-          boxShadow: '0 -4px 16px rgba(7,25,52,0.06)',
-        }}
-      >
-        <Button variant="ghost" size="sm" icon={<X size={13} />}
-          onClick={() => router.push(`/dashboard/invoice/${invoice.id}`)}>
-          Cancel
-        </Button>
-        <div className="flex items-center gap-2">
-          <Button variant="secondary" size="sm" icon={<Save size={13} />}
-            loading={isSaving} onClick={handleSave}>
-            Save Changes
-          </Button>
-          <Button variant="primary" size="sm" icon={<Send size={13} />}
-            loading={isSubmitting} onClick={handleSubmit(onSubmit)}>
-            Save & Issue
-          </Button>
+        {/* RIGHT: Live Preview - stacks below on mobile/tablet */}
+        <div className="w-full lg:w-[480px] lg:border-l bg-gray-50 overflow-y-auto">
+          <InvoicePreviewPanel formValues={formValues} preview={preview} />
         </div>
       </div>
     </div>

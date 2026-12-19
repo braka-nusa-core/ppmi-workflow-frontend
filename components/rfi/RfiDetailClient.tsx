@@ -2,22 +2,21 @@
 
 import { useRouter } from 'next/navigation'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { ClipboardList, Pencil, ArrowLeft, Send, XCircle } from 'lucide-react'
-import { fetchRfiDetail, fetchRfiHistory, submitRfi, cancelRfi } from '@/lib/api/rfi'
+import { ClipboardList, Pencil, ArrowLeft, Send } from 'lucide-react'
+import { fetchRfiDetail, submitRfi, approveRfi, returnRfi } from '@/lib/api/rfi'
 import { Button } from '@/components/ui/Button'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { LoadingSkeleton } from '@/components/feedback/LoadingSkeleton'
 import { ErrorState } from '@/components/feedback/ErrorState'
-import { ConfirmModal } from '@/components/modal/BaseModal'
-import { useModal } from '@/hooks/useModal'
 import { useRole } from '@/hooks/useRole'
 import { useToast } from '@/context/ToastContext'
 import { RfiStatusBadge } from './RfiStatusBadge'
 import { RfiChecklistPanel } from './RfiChecklistPanel'
 import { RfiAttachmentPanel } from './RfiAttachmentPanel'
-import { RfiActivityTimeline } from './RfiActivityTimeline'
 import { WorkflowStepper } from '@/components/workflow/WorkflowStepper'
 import { ROUTES } from '@/config/routes'
+import { useState } from 'react'
+import { Textarea } from '@/components/ui/Input'
 
 interface RfiDetailClientProps {
   id: string
@@ -26,24 +25,21 @@ interface RfiDetailClientProps {
 export function RfiDetailClient({ id }: RfiDetailClientProps) {
   const router = useRouter()
   const queryClient = useQueryClient()
-  const { canEdit } = useRole()
+  const { canEdit, isFinance } = useRole()
   const { success, error: toastError } = useToast()
-  const cancelModal = useModal()
+
+  const [approveDialogOpen, setApproveDialogOpen] = useState(false)
+  const [returnDialogOpen, setReturnDialogOpen] = useState(false)
+  const [approveNotes, setApproveNotes] = useState('')
+  const [returnNotes, setReturnNotes] = useState('')
 
   const { data: rfi, isLoading, isError, refetch } = useQuery({
     queryKey: ['rfi-detail', id],
     queryFn:  () => fetchRfiDetail(id),
   })
 
-  const { data: history = [] } = useQuery({
-    queryKey: ['rfi-history', id],
-    queryFn:  () => fetchRfiHistory(id),
-    enabled:  !!rfi,
-  })
-
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ['rfi-detail', id] })
-    queryClient.invalidateQueries({ queryKey: ['rfi-history', id] })
     queryClient.invalidateQueries({ queryKey: ['rfi-list'] })
   }
 
@@ -54,18 +50,34 @@ export function RfiDetailClient({ id }: RfiDetailClientProps) {
       success('Submitted to Finance', 'The RFI has been submitted and Finance has been notified.')
     },
     onError: () => {
-      toastError('Submit failed', 'Could not submit. Ensure the placement is complete, share totals 100%, and all required checklist items and attachments are provided.')
+      toastError('Submit failed', 'Could not submit. Ensure all required documents are uploaded.')
     },
   })
 
-  const cancelMutation = useMutation({
-    mutationFn: () => cancelRfi(id),
+  const approveMutation = useMutation({
+    mutationFn: () => approveRfi(id, { notes: approveNotes || undefined }),
     onSuccess: () => {
       invalidate()
-      success('RFI Cancelled', 'The request has been cancelled.')
-      cancelModal.close()
+      setApproveDialogOpen(false)
+      setApproveNotes('')
+      success('RFI Approved', 'The RFI has been approved and is ready for voucher creation.')
     },
-    onError: () => toastError('Cancel failed', 'Could not cancel the RFI. Please try again.'),
+    onError: () => {
+      toastError('Approve failed', 'Could not approve the RFI.')
+    },
+  })
+
+  const returnMutation = useMutation({
+    mutationFn: () => returnRfi(id, { notes: returnNotes }),
+    onSuccess: () => {
+      invalidate()
+      setReturnDialogOpen(false)
+      setReturnNotes('')
+      success('RFI Returned', 'The RFI has been returned to Technical for revision.')
+    },
+    onError: () => {
+      toastError('Return failed', 'Could not return the RFI.')
+    },
   })
 
   if (isLoading) {
@@ -84,25 +96,19 @@ export function RfiDetailClient({ id }: RfiDetailClientProps) {
     )
   }
 
-  const requiredIncomplete = rfi.checklist.filter((c) => c.isRequired && !c.isCompleted)
-  const canSubmit =
-    canEdit &&
-    rfi.status === 'DRAFT' &&
-    !!rfi.leader &&
-    rfi.totalShare === 100 &&
-    requiredIncomplete.length === 0
-
-  const canCancel = canEdit && rfi.status === 'WAITING_FINANCE'
-  const canEditDoc = canEdit && rfi.status === 'DRAFT'
+  const requiredIncomplete = rfi.checklist.filter((c) => c.required && !c.uploaded)
+  const canSubmit = canEdit && (rfi.status === 'DRAFT' || rfi.status === 'RETURNED_TO_TECHNICAL') && requiredIncomplete.length === 0
+  const canEditDoc = canEdit && (rfi.status === 'DRAFT' || rfi.status === 'RETURNED_TO_TECHNICAL')
+  const canApprove = isFinance() && rfi.status === 'RFI_SUBMITTED'
 
   return (
     <div className="page-container">
       <PageHeader
-        title={`RFI ${rfi.id}`}
+        title={`RFI ${rfi.requestNumber}`}
         description="Request For Invoice"
         breadcrumbs={[
           { label: 'Request For Invoice', href: ROUTES.rfi.list },
-          { label: rfi.id },
+          { label: rfi.requestNumber },
         ]}
         actions={
           <>
@@ -114,11 +120,6 @@ export function RfiDetailClient({ id }: RfiDetailClientProps) {
                 Edit
               </Button>
             )}
-            {canCancel && (
-              <Button variant="danger" size="sm" icon={<XCircle size={13} />} onClick={() => cancelModal.open()}>
-                Cancel RFI
-              </Button>
-            )}
             {canSubmit && (
               <Button
                 variant="primary" size="sm" icon={<Send size={13} />}
@@ -127,6 +128,24 @@ export function RfiDetailClient({ id }: RfiDetailClientProps) {
               >
                 Submit to Finance
               </Button>
+            )}
+            {canApprove && (
+              <>
+                <Button
+                  variant="secondary" size="sm"
+                  loading={returnMutation.isPending}
+                  onClick={() => setReturnDialogOpen(true)}
+                >
+                  Return
+                </Button>
+                <Button
+                  variant="primary" size="sm"
+                  loading={approveMutation.isPending}
+                  onClick={() => setApproveDialogOpen(true)}
+                >
+                  Approve
+                </Button>
+              </>
             )}
           </>
         }
@@ -137,7 +156,7 @@ export function RfiDetailClient({ id }: RfiDetailClientProps) {
           <ClipboardList size={16} className="text-[#123d6b]" strokeWidth={1.8} />
         </div>
         <div>
-          <h1 className="text-[17px] font-semibold text-[#18273a] tracking-tight font-mono">RFI {rfi.id}</h1>
+          <h1 className="text-[17px] font-semibold text-[#18273a] tracking-tight font-mono">{rfi.requestNumber}</h1>
           <p className="text-[12px] text-[#7a8fa3]">Policy: {rfi.policyNumber ?? rfi.policyId}</p>
         </div>
         <RfiStatusBadge status={rfi.status} className="ml-auto" />
@@ -154,46 +173,107 @@ export function RfiDetailClient({ id }: RfiDetailClientProps) {
           </div>
           <div className="grid grid-cols-2 gap-4 px-4 py-3">
             <div>
+              <p className="text-[10px] uppercase tracking-wide text-[#9aa3ad]">Request Number</p>
+              <p className="text-[13px] text-[#18273a] font-mono">{rfi.requestNumber}</p>
+            </div>
+            <div>
               <p className="text-[10px] uppercase tracking-wide text-[#9aa3ad]">Policy</p>
               <p className="text-[13px] text-[#18273a] font-mono">{rfi.policyNumber ?? rfi.policyId}</p>
             </div>
             <div>
-              <p className="text-[10px] uppercase tracking-wide text-[#9aa3ad]">Insured</p>
-              <p className="text-[13px] text-[#18273a]">{rfi.insured ?? '—'}</p>
+              <p className="text-[10px] uppercase tracking-wide text-[#9aa3ad]">Status</p>
+              <p className="text-[13px] text-[#18273a]">{rfi.status.replace(/_/g, ' ')}</p>
             </div>
             <div>
-              <p className="text-[10px] uppercase tracking-wide text-[#9aa3ad]">Leader</p>
-              <p className="text-[13px] text-[#18273a]">
-                {rfi.leader ? `${rfi.leader.insuranceCompanyName ?? rfi.leader.insuranceCompanyId} (${rfi.leader.sharePercentage}%)` : '—'}
-              </p>
+              <p className="text-[10px] uppercase tracking-wide text-[#9aa3ad]">Submitted</p>
+              <p className="text-[13px] text-[#18273a]">{rfi.submittedAt ?? '—'}</p>
             </div>
-            <div>
-              <p className="text-[10px] uppercase tracking-wide text-[#9aa3ad]">Total Share</p>
-              <p className={rfi.totalShare === 100 ? 'text-[13px] font-mono font-semibold text-[#1a6b3a]' : 'text-[13px] font-mono font-semibold text-[#9b2020]'}>
-                {rfi.totalShare}%
-              </p>
-            </div>
+            {rfi.notes && (
+              <div className="col-span-2">
+                <p className="text-[10px] uppercase tracking-wide text-[#9aa3ad]">Notes</p>
+                <p className="text-[13px] text-[#18273a]">{rfi.notes}</p>
+              </div>
+            )}
           </div>
         </div>
 
-        <RfiChecklistPanel rfiId={id} checklist={rfi.checklist} canEdit={canEditDoc} />
+        <RfiChecklistPanel checklist={rfi.checklist} />
 
-        <RfiAttachmentPanel rfiId={id} attachments={rfi.attachments} canEdit={canEditDoc} />
-
-        <RfiActivityTimeline history={history} />
+        <RfiAttachmentPanel rfiId={id} documents={rfi.documents} canEdit={canEditDoc} />
       </div>
 
-      <ConfirmModal
-        open={cancelModal.isOpen}
-        onClose={cancelModal.close}
-        onConfirm={() => cancelMutation.mutate()}
-        title="Cancel RFI"
-        description="Cancel this request? This action cannot be undone."
-        confirmLabel="Cancel RFI"
-        cancelLabel="Keep RFI"
-        variant="danger"
-        loading={cancelMutation.isPending}
-      />
+      {/* Finance Approve Dialog */}
+      {approveDialogOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
+          <div className="bg-white rounded-lg shadow-lg max-w-md w-full mx-4" onClick={(e) => e.stopPropagation()}>
+            <div className="p-4 border-b border-[#edf1f5]">
+              <h3 className="text-[14px] font-semibold text-[#18273a]">Approve RFI</h3>
+              <p className="text-[12px] text-[#7a8fa3] mt-1">Confirm that all documents are valid and ready for voucher creation.</p>
+            </div>
+            <div className="p-4 space-y-3">
+              <div>
+                <p className="text-[12px] font-medium text-[#18273a] mb-1">Notes (optional)</p>
+                <Textarea
+                  placeholder="Add approval notes..."
+                  value={approveNotes}
+                  onChange={(e) => setApproveNotes(e.target.value)}
+                  rows={3}
+                  className="text-[13px]"
+                />
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 p-4 border-t border-[#edf1f5]">
+              <Button variant="ghost" size="sm" onClick={() => setApproveDialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary" size="sm"
+                loading={approveMutation.isPending}
+                onClick={() => approveMutation.mutate()}
+              >
+                Approve
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Finance Return Dialog */}
+      {returnDialogOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
+          <div className="bg-white rounded-lg shadow-lg max-w-md w-full mx-4" onClick={(e) => e.stopPropagation()}>
+            <div className="p-4 border-b border-[#edf1f5]">
+              <h3 className="text-[14px] font-semibold text-[#18273a]">Return RFI to Technical</h3>
+              <p className="text-[12px] text-[#7a8fa3] mt-1">Specify the reason for returning this RFI.</p>
+            </div>
+            <div className="p-4 space-y-3">
+              <div>
+                <p className="text-[12px] font-medium text-[#18273a] mb-1">Return Reason <span className="text-[#9b2020]">*</span></p>
+                <Textarea
+                  placeholder="e.g., Missing signed quotation slip"
+                  value={returnNotes}
+                  onChange={(e) => setReturnNotes(e.target.value)}
+                  rows={3}
+                  className="text-[13px]"
+                />
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 p-4 border-t border-[#edf1f5]">
+              <Button variant="ghost" size="sm" onClick={() => setReturnDialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary" size="sm"
+                loading={returnMutation.isPending}
+                disabled={!returnNotes.trim()}
+                onClick={() => returnMutation.mutate()}
+              >
+                Return to Technical
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

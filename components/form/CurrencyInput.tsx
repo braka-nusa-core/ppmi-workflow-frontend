@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useCallback, forwardRef } from 'react'
+import { useState, useCallback, useEffect, useRef, forwardRef } from 'react'
 import { cn } from '@/lib/utils'
 
 type Currency = 'IDR' | 'USD'
@@ -54,11 +54,22 @@ export const CurrencyInput = forwardRef<HTMLInputElement, CurrencyInputProps>(
 
     const [displayValue, setDisplayValue] = useState(formatDisplay(value))
 
+    // Follow value changes that come from outside the input (form.setValue / reset, e.g. auto-fill from a
+    // linked document). Never while the user is typing. Keyed on `value` only, so callers that do not pass
+    // `value` (it stays 0) and currency switches keep exactly the behaviour they had.
+    const focusedRef = useRef(false)
+    useEffect(() => {
+      if (!focusedRef.current) setDisplayValue(formatDisplay(value))
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally only on `value`
+    }, [value])
+
     const handleFocus = () => {
+  focusedRef.current = true
   setDisplayValue(value === 0 ? '' : String(value))
 }
 
 const handleBlur = () => {
+  focusedRef.current = false
   const parsed = parseInput(displayValue)
   onChange?.(parsed)
   setDisplayValue(formatDisplay(parsed))

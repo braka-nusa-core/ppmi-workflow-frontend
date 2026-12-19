@@ -1,76 +1,41 @@
 'use client'
 
-import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CheckSquare, Square } from 'lucide-react'
-import { useToast } from '@/context/ToastContext'
-import { updateRfiChecklist } from '@/lib/api/rfi'
-import type { RfiChecklistItem, RfiDocument } from '@/types/rfi'
+import type { RfiChecklistItem } from '@/types/rfi'
 
 interface RfiChecklistPanelProps {
-  rfiId:     string
   checklist: RfiChecklistItem[]
-  canEdit:   boolean
 }
 
-export function RfiChecklistPanel({ rfiId, checklist, canEdit }: RfiChecklistPanelProps) {
-  const queryClient = useQueryClient()
-  const { error: toastError } = useToast()
+const DOCUMENT_TYPE_LABELS: Record<string, string> = {
+  POLICY_DOCUMENT:      'Policy Document',
+  SIGNED_QS:            'Signed Quotation Slip',
+  CN_DN:                'Credit/Debit Note',
+  RENEWAL_ATTACHMENT:   'Renewal Attachment',
+  OTHER:                'Other Document',
+}
 
-  // Optimistic toggle — checklist items are toggled frequently, so we
-  // update the cache immediately and roll back on failure rather than
-  // waiting on a round trip for each checkbox (per Migration Blueprint
-  // §6.3's guidance on where optimistic updates are worth the complexity).
-  const toggleMutation = useMutation({
-    mutationFn: (item: RfiChecklistItem) =>
-      updateRfiChecklist(rfiId, checklist, { [item.key]: !item.isCompleted }),
-    onMutate: async (item) => {
-      await queryClient.cancelQueries({ queryKey: ['rfi-detail', rfiId] })
-      const previous = queryClient.getQueryData<RfiDocument>(['rfi-detail', rfiId])
-      queryClient.setQueryData(['rfi-detail', rfiId], (old: RfiDocument | undefined) =>
-        old ? {
-          ...old,
-          checklist: old.checklist.map((c: RfiChecklistItem) =>
-            c.key === item.key ? { ...c, isCompleted: !c.isCompleted } : c
-          ),
-        } : old
-      )
-      return { previous }
-    },
-    onError: (_err, _item, context) => {
-      if (context?.previous) queryClient.setQueryData(['rfi-detail', rfiId], context.previous)
-      toastError('Update failed', 'Could not update the checklist item. Please try again.')
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ['rfi-detail', rfiId] })
-      queryClient.invalidateQueries({ queryKey: ['rfi-history', rfiId] })
-    },
-  })
-
-  const requiredIncomplete = checklist.filter((c) => c.isRequired && !c.isCompleted)
+export function RfiChecklistPanel({ checklist }: RfiChecklistPanelProps) {
+  const requiredIncomplete = checklist.filter((c) => c.required && !c.uploaded)
 
   return (
     <div className="card">
       <div className="card-header">
-        <h3 className="text-[13px] font-semibold text-[#18273a]">Checklist</h3>
+        <h3 className="text-[13px] font-semibold text-[#18273a]">Document Checklist</h3>
+        <p className="text-[11px] text-[#7a8fa3] mt-0.5">Required documents for RFI submission</p>
       </div>
       <ul className="px-4 py-2">
         {checklist.map((item) => (
-          <li key={item.key} className="flex items-center gap-2.5 py-2 border-b border-[#f0f4f7] last:border-0">
-            <button
-              type="button"
-              disabled={!canEdit}
-              onClick={() => toggleMutation.mutate(item)}
-              className="flex-shrink-0 disabled:cursor-not-allowed"
-              aria-label={item.isCompleted ? `Mark ${item.label} incomplete` : `Mark ${item.label} complete`}
-            >
-              {item.isCompleted
+          <li key={item.documentType} className="flex items-center gap-2.5 py-2 border-b border-[#f0f4f7] last:border-0">
+            <div className="flex-shrink-0">
+              {item.uploaded
                 ? <CheckSquare size={16} className="text-[#1a6b3a]" strokeWidth={1.8} />
                 : <Square size={16} className="text-[#b5cede]" strokeWidth={1.8} />}
-            </button>
-            <span className={item.isCompleted ? 'text-[13px] text-[#18273a]' : 'text-[13px] text-[#3a5068]'}>
-              {item.label}
+            </div>
+            <span className={item.uploaded ? 'text-[13px] text-[#18273a]' : 'text-[13px] text-[#3a5068]'}>
+              {DOCUMENT_TYPE_LABELS[item.documentType] ?? item.documentType}
             </span>
-            {item.isRequired && (
+            {item.required && (
               <span className="text-[10px] text-[#9b2020] ml-auto">Required</span>
             )}
           </li>
@@ -79,7 +44,7 @@ export function RfiChecklistPanel({ rfiId, checklist, canEdit }: RfiChecklistPan
 
       {requiredIncomplete.length > 0 && (
         <div className="px-4 py-2.5 mx-4 mb-3 rounded-lg text-[11px] text-[#7a3800]" style={{ background: '#fdf2e8', border: '1px solid #f0b87a' }}>
-          {requiredIncomplete.length} required item{requiredIncomplete.length > 1 ? 's' : ''} still incomplete: {requiredIncomplete.map((i) => i.label).join(', ')}
+          {requiredIncomplete.length} required document{requiredIncomplete.length > 1 ? 's' : ''} not uploaded yet
         </div>
       )}
     </div>

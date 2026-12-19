@@ -18,6 +18,7 @@ import { fromWire } from './wireMapper'
 import type {
   PniClub,
   PniTemplate,
+  PniCoverType,
   PniQuotationListItem,
   PniQuotationDetail,
   CreatePniQuotationPayload,
@@ -40,11 +41,18 @@ export async function fetchPniClubs(): Promise<PniClub[]> {
   return fromWire<PniClub[]>(res.data)
 }
 
-/** GET /pni/clubs/:clubCode/template — QsTemplate rows of one club. 400 "Unknown P&I club" if the code is unknown or soft-deleted. */
+/**
+ * GET /pni/clubs/:clubCode/template — QsTemplate rows of one club. 400 "Unknown P&I club" if the code is unknown or soft-deleted.
+ * Optional `coverType` (FULL | LIMITED): rows of that cover or generic (null) ones, exact matches first. Without it: every row, as before.
+ */
 export async function fetchPniClubTemplate(
-  clubCode: string
+  clubCode: string,
+  coverType?: PniCoverType,
 ): Promise<PniTemplate[]> {
-  const res = await get<Envelope<unknown[]>>(`${BASE}/clubs/${encodeURIComponent(clubCode)}/template`)
+  const url = `${BASE}/clubs/${encodeURIComponent(clubCode)}/template`
+  const res = coverType
+    ? await get<Envelope<unknown[]>>(url, { params: { coverType } })
+    : await get<Envelope<unknown[]>>(url)
   return fromWire<PniTemplate[]>(res.data)
 }
 

@@ -34,6 +34,7 @@ import {
   buildNotPrinted, clean, decimal, emptyPrinted, isBlank, isoDay, periodText, quotationText, splitBlocks, templateDetails, wholeNumber,
   type PniTemplateRender, type TemplateGap,
 } from '../shared/fromPni'
+import { withSettingsSection } from '../shared/pniSettings'
 
 const PAPER_CURRENCY = 'USD'
 
@@ -219,7 +220,7 @@ export function mapPniToEagle(d: PniQuotationDetail): PniTemplateRender<EagleDoc
   return {
     document: buildEagleDocumentWithOverrides(EAGLE_TEMPLATE, data),
     gaps,
-    notPrinted: buildNotPrinted(d, printed),
+    notPrinted: withSettingsSection(buildNotPrinted(d, printed), d),
     template: {
       insurerName: EAGLE_TEMPLATE.insurerName,
       templateId: EAGLE_TEMPLATE.templateId,

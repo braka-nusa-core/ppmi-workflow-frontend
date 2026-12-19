@@ -1,14 +1,13 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Save, X, Receipt, AlertTriangle } from 'lucide-react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Save, X } from 'lucide-react'
 import { createOutgoingPaymentSchema, type CreateOutgoingPaymentFormData } from '@/lib/validations/outgoingPayment'
-import { createOutgoingPayment, fetchInsurerObligations } from '@/lib/api/outgoingPayment'
-import { fetchInvoiceDetail } from '@/lib/api/invoice'
+import { createOutgoingPayment } from '@/lib/api/outgoingPayment'
 import { Button } from '@/components/ui/Button'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { FormField, FormSection } from '@/components/form/FormField'
@@ -18,189 +17,137 @@ import { useToast } from '@/context/ToastContext'
 import { ROUTES } from '@/config/routes'
 
 export function OutgoingPaymentCreateClient() {
-  const router       = useRouter()
+  const router = useRouter()
   const searchParams = useSearchParams()
-  const queryClient  = useQueryClient()
+  const queryClient = useQueryClient()
   const { success, error: toastError } = useToast()
 
-  const invoiceIdParam = searchParams.get('invoiceId') ?? ''
-  // policyId is required to compute per-insurer share ceilings, but no
-  // module currently links here with it populated (Invoice has no
-  // direct policyId field yet — see Phase 8 report, Unexpected
-  // Findings). Accepted as an optional param so this degrades to
-  // manual entry rather than failing when absent.
-  const policyIdParam  = searchParams.get('policyId') ?? ''
-
-  const { data: invoice } = useQuery({
-    queryKey: ['invoice-detail', invoiceIdParam],
-    queryFn:  () => fetchInvoiceDetail(invoiceIdParam),
-    enabled:  !!invoiceIdParam,
-  })
-
-  const { data: obligations, isLoading: obligationsLoading } = useQuery({
-    queryKey: ['insurer-obligations', invoiceIdParam, policyIdParam],
-    queryFn:  () => fetchInsurerObligations(invoiceIdParam, policyIdParam),
-    enabled:  !!invoiceIdParam && !!policyIdParam,
-  })
+  const policyIdParam = searchParams.get('policyId') ?? ''
+  const participantIdParam = searchParams.get('participantId') ?? ''
 
   const form = useForm<CreateOutgoingPaymentFormData>({
     resolver: zodResolver(createOutgoingPaymentSchema),
     defaultValues: {
-      invoiceId:          invoiceIdParam,
-      insuranceCompanyId: '',
-      paymentDate:        new Date().toISOString().slice(0, 10),
-      amount:             0,
-      bankReference:      '',
+      policyId: policyIdParam,
+      policyParticipantId: participantIdParam,
+      amount: 0,
+      currency: 'IDR',
+      notes: '',
     },
   })
 
-  const { register, handleSubmit, formState: { errors }, setValue, watch } = form
-  const selectedInsurerId = watch('insuranceCompanyId')
-  const selectedObligation = obligations?.find((o) => o.insuranceCompanyId === selectedInsurerId)
+  const { register, handleSubmit, formState: { errors }, setValue, watch, reset } = form
+  const selectedParticipantId = watch('policyParticipantId')
+  const selectedAmount = watch('amount')
 
   useEffect(() => {
-    if (invoiceIdParam) setValue('invoiceId', invoiceIdParam)
-  }, [invoiceIdParam, setValue])
-
-  // Pre-fill amount to the selected insurer's remaining obligation
-  useEffect(() => {
-    if (selectedObligation) setValue('amount', selectedObligation.remainingAmount)
-  }, [selectedObligation, setValue])
+    if (policyIdParam) setValue('policyId', policyIdParam)
+    if (participantIdParam) setValue('policyParticipantId', participantIdParam)
+  }, [policyIdParam, participantIdParam, setValue])
 
   const createMutation = useMutation({
-    mutationFn: (data: CreateOutgoingPaymentFormData) => createOutgoingPayment(data),
-    onSuccess: ({ id }) => {
-      queryClient.invalidateQueries({ queryKey: ['outgoing-payment-list'] })
-      queryClient.invalidateQueries({ queryKey: ['insurer-obligations', invoiceIdParam, policyIdParam] })
+    mutationFn: (data: CreateOutgoingPaymentFormData) => createOutgoingPayment(data.policyId, data),
+    onSuccess: (result, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['outgoing-payment-list', variables.policyId] })
       success('Payment Recorded', 'The outgoing payment has been created.')
-      router.push(ROUTES.outgoingPayment.detail(id))
+      router.push(ROUTES.outgoingPayment.detail(result.id))
     },
-    onError: () => {
-      toastError('Save failed', 'Could not create the payment. Ensure the amount does not exceed the insurer\'s share of the invoice.')
+    onError: (err: unknown) => {
+      const message = err instanceof Error ? err.message : 'Could not create the payment.'
+      toastError('Save failed', message)
     },
   })
 
   const onSubmit = (data: CreateOutgoingPaymentFormData) => createMutation.mutate(data)
 
-  const insurerOptions = (obligations ?? []).map((o) => ({
-    value: o.insuranceCompanyId,
-    label: `${o.insuranceCompanyName} (${o.role}, ${o.sharePercentage}%) — ${formatCurrency(o.remainingAmount, 'IDR', { compact: true })} remaining`,
-  }))
-
-  const exceedsCeiling = selectedObligation != null && watch('amount') > selectedObligation.remainingAmount
+  const cancel = () => {
+    reset()
+    router.push(ROUTES.outgoingPayment.list)
+  }
 
   return (
-    <div className="flex flex-col h-full">
-      <div className="page-container pb-0">
-        <PageHeader
-          title="New Outgoing Payment"
-          description={invoice ? `Paying an insurer for ${invoice.docNumber}` : 'Record a payment to an insurance company'}
-          breadcrumbs={[
-            { label: 'Outgoing Payment', href: ROUTES.outgoingPayment.list },
-            { label: 'New Payment' },
-          ]}
-        />
-      </div>
+    <>
+      <PageHeader
+        title="New Outgoing Payment"
+        description="Record a payment to an insurance company participant"
+        breadcrumbs={[{ label: 'Outgoing Payment', href: ROUTES.outgoingPayment.list }, { label: 'New Payment' }]}
+        actions={
+          <>
+            <Button variant="ghost" size="sm" onClick={cancel}>
+              <X className="w-4 h-4 mr-2" />
+              Cancel
+            </Button>
+            <Button onClick={handleSubmit(onSubmit)} disabled={createMutation.isPending}>
+              <Save className="w-4 h-4 mr-2" />
+              {createMutation.isPending ? 'Saving...' : 'Save Payment'}
+            </Button>
+          </>
+        }
+      />
 
-      <div className="flex-1 overflow-y-auto page-container pt-6">
-        {invoice && (
-          <div className="flex items-start gap-2.5 px-4 py-3 rounded-lg mb-6" style={{ background: '#e8f3fb', border: '1px solid #93c4e5' }}>
-            <Receipt size={14} className="text-[#123d6b] flex-shrink-0 mt-0.5" />
-            <div>
-              <p className="text-[12px] font-semibold text-[#123d6b]">Linked to {invoice.docNumber}</p>
-              <p className="text-[11px] text-[#2d6495] mt-0.5">
-                Invoice total: {formatCurrency(invoice.totalAmount, invoice.currency)}
-              </p>
-            </div>
+      <div className="page-container">
+        <div className="card">
+          <div className="card-header">
+            <h3 className="text-base font-semibold">Payment Details</h3>
           </div>
-        )}
+          <div className="card-body">
+            <form className="space-y-6" onSubmit={handleSubmit(onSubmit)}>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <FormField label="Policy" error={errors.policyId?.message}>
+                  <Input
+                    {...register('policyId')}
+                    placeholder="Policy ID"
+                    disabled
+                  />
+                </FormField>
 
-        {invoiceIdParam && !policyIdParam && (
-          <div className="flex items-start gap-2.5 px-4 py-3 rounded-lg mb-6" style={{ background: '#fdf2e8', border: '1px solid #f0b87a' }}>
-            <AlertTriangle size={14} className="text-[#7a3800] flex-shrink-0 mt-0.5" />
-            <div>
-              <p className="text-[12px] font-semibold text-[#7a3800]">Share ceilings unavailable</p>
-              <p className="text-[11px] text-[#7a3800] mt-0.5">
-                No linked Policy Placement was provided, so per-insurer share amounts can&apos;t be
-                pre-computed here. Enter the insurance company and amount manually — the server
-                will still enforce the share ceiling on submit.
-              </p>
-            </div>
+                <FormField label="Participant" error={errors.policyParticipantId?.message}>
+                  <Input
+                    {...register('policyParticipantId')}
+                    placeholder="Participant ID"
+                    disabled
+                  />
+                </FormField>
+
+                <FormField label="Amount" error={errors.amount?.message}>
+                  <Input
+                    {...register('amount', { valueAsNumber: true })}
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="0.00"
+                  />
+                </FormField>
+
+                <FormField label="Currency" error={errors.currency?.message}>
+                  <Select
+                    {...register('currency')}
+                    options={[
+                      { value: 'IDR', label: 'IDR - Indonesian Rupiah' },
+                      { value: 'USD', label: 'USD - US Dollar' },
+                    ]}
+                  />
+                </FormField>
+              </div>
+
+              <FormField label="Notes" error={errors.notes?.message}>
+                <textarea
+                  {...register('notes')}
+                  className="w-full p-3 border rounded-md"
+                  placeholder="Payment notes..."
+                  rows={3}
+                />
+              </FormField>
+
+              <div className="pt-4 border-t">
+                <p className="text-sm text-muted-foreground">
+                  By saving this payment, you are recording a payment from PPMI to the selected participant. The payment amount cannot be reduced below existing installments.
+                </p>
+              </div>
+            </form>
           </div>
-        )}
-
-        <form onSubmit={handleSubmit(onSubmit)} noValidate>
-          <FormSection title="Payment Details" columns={2}>
-            <FormField label="Invoice" required className="col-span-2">
-              <Input
-                value={invoice?.docNumber ?? invoiceIdParam}
-                readOnly
-                disabled
-                className="bg-[#f7f9fb] cursor-not-allowed"
-              />
-              <input type="hidden" {...register('invoiceId')} />
-            </FormField>
-
-            <FormField label="Insurance Company" required className="col-span-2" error={errors.insuranceCompanyId?.message}>
-              {obligations && obligations.length > 0 ? (
-                <Select
-                  options={insurerOptions}
-                  placeholder="Select insurer"
-                  error={!!errors.insuranceCompanyId}
-                  {...register('insuranceCompanyId')}
-                />
-              ) : (
-                <Input
-                  placeholder="Insurance company ID"
-                  error={!!errors.insuranceCompanyId}
-                  {...register('insuranceCompanyId')}
-                  disabled={obligationsLoading}
-                />
-              )}
-            </FormField>
-
-            <FormField label="Payment Date" required error={errors.paymentDate?.message}>
-              <Input type="date" error={!!errors.paymentDate} {...register('paymentDate')} />
-            </FormField>
-
-            <FormField
-              label="Amount"
-              required
-              error={errors.amount?.message ?? (exceedsCeiling ? 'Amount exceeds this insurer\'s remaining share' : undefined)}
-              hint={selectedObligation ? `Max: ${formatCurrency(selectedObligation.remainingAmount, 'IDR')}` : undefined}
-            >
-              <Input
-                type="number"
-                min={0}
-                error={!!errors.amount || exceedsCeiling}
-                {...register('amount', { valueAsNumber: true })}
-              />
-            </FormField>
-
-            <FormField label="Bank Reference" className="col-span-2" hint="Optional — bank transfer reference">
-              <Input {...register('bankReference')} />
-            </FormField>
-          </FormSection>
-
-          <div className="h-20" />
-        </form>
+        </div>
       </div>
-
-      <div
-        className="sticky bottom-0 z-30 flex items-center justify-between px-6 py-3"
-        style={{ background: 'rgba(255,255,255,0.96)', backdropFilter: 'blur(8px)', borderTop: '1px solid #d5e3ef', boxShadow: '0 -4px 16px rgba(7,25,52,0.06)' }}
-      >
-        <Button variant="ghost" size="sm" icon={<X size={13} />} onClick={() => router.push(ROUTES.outgoingPayment.list)}>
-          Cancel
-        </Button>
-        <Button
-          variant="primary" size="sm" icon={<Save size={13} />}
-          loading={createMutation.isPending}
-          onClick={handleSubmit(onSubmit)}
-        >
-          Record Payment
-        </Button>
-      </div>
-    </div>
+    </>
   )
 }

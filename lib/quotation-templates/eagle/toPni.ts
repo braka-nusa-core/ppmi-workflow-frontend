@@ -24,6 +24,7 @@ import {
   contextIssues, mergeTemplateDetails, parseAmount, parseWhole, PniSaveError, quotationFields, textPatch, unclearable,
   type PniClientContext,
 } from '../shared/toPni'
+import { settingsWrite } from '../shared/pniSettings'
 import type { PniWrite } from '../msig/toPni'
 import { SLOT_CATEGORY_NAME, slotOfCategory } from './fromPni'
 import { EAGLE_TEMPLATE } from './template'
@@ -84,14 +85,15 @@ export function buildEagleCreate(data: EagleFormData, ctx: PniClientContext, tem
     if (annualPremium !== undefined || limitAmount !== undefined) vesselCoverages.push({ vesselRef: v.id, insuranceBlockRef: 'pni', annualPremium, limitAmount })
   })
   if (issues.length) throw new PniSaveError(issues)
+  const settings = settingsWrite(ctx.settings)
 
   const deductibles: Loose[] = DEDUCTIBLE_SLOTS.filter((s) => t.slots[s] !== undefined).map((s) => ({
     insuranceBlockRef: 'pni', scope: 'CLAIM_CATEGORY', claimCategory: SLOT_CATEGORY_NAME[s], amount: t.slots[s], currency: CURRENCY,
   }))
   return {
     payload: {
-      quotation: { ...quotationFields(ctx, { insured: data.applicant, address: data.address }, templateVersion), insuranceTypeId: ctx.insuranceTypeId },
-      pni: { clubCode: 'EOM', referenceNumber: clean(data.reference) || undefined, signatureDate: clean(data.issueDate) || undefined, details: pniDetails(data, undefined) },
+      quotation: { ...quotationFields(ctx, { insured: data.applicant, address: data.address }, templateVersion), insuranceTypeId: ctx.insuranceTypeId, ...settings.quotation },
+      pni: { clubCode: 'EOM', referenceNumber: clean(data.reference) || undefined, signatureDate: clean(data.issueDate) || undefined, details: pniDetails(data, undefined), ...settings.pni },
       vessels,
       insuranceBlocks: [{ key: 'pni', typeOfInsurance: BLOCK_TYPE, currency: CURRENCY, maximumInsured: t.limit, premium: t.premium, sortOrder: 0 }],
       deductibles, vesselCoverages,
@@ -158,13 +160,15 @@ export function buildEagleUpdate(data: EagleFormData, ctx: PniClientContext, tem
   if (removedVessels.length) remove.vesselIds = removedVessels
   if (removedDeductibles.length) remove.deductibleIds = removedDeductibles
   const q = original.quotation as Loose
+  const settings = settingsWrite(ctx.settings, original)
   return {
     payload: {
-      quotation: quotationFields(ctx, { insured: data.applicant, address: data.address }, templateVersion, q),
+      quotation: { ...quotationFields(ctx, { insured: data.applicant, address: data.address }, templateVersion, q), ...settings.quotation },
       pni: {
         referenceNumber: textPatch(data.reference, original.referenceNumber, true),
         signatureDate: textPatch(data.issueDate, original.signatureDate, true),
         details: pniDetails(data, original.details),
+        ...settings.pni,
       },
       vessels, insuranceBlocks, deductibles, vesselCoverages,
       ...(Object.keys(remove).length ? { remove } : {}),

@@ -1,8 +1,8 @@
 'use client'
 
-import { useEffect }               from 'react'
+import { useEffect, useMemo }       from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { useForm }                  from 'react-hook-form'
+import { useForm, useWatch }        from 'react-hook-form'
 import { zodResolver }              from '@hookform/resolvers/zod'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Save, Send, X, Receipt } from 'lucide-react'
@@ -21,6 +21,9 @@ import {
   VoucherNotesSection,
 } from './VoucherFormSections'
 import { useToast }  from '@/context/ToastContext'
+import { DocumentWorkspace }      from '@/components/finance-documents/DocumentWorkspace'
+import { FinanceDocumentPreview } from '@/components/finance-documents/FinanceDocumentPreview'
+import { buildVoucherDocument }   from '@/lib/finance-documents/voucher'
 import { cn }        from '@/lib/utils'
 
 const SECTIONS = [
@@ -69,6 +72,13 @@ export function VoucherCreateClient() {
 
   const { handleSubmit, formState: { errors }, setValue, getValues } = form
   const errorCount = Object.keys(errors).length
+
+  // Live preview: always built from the CURRENT form values (provisional layout).
+  const watched = useWatch({ control: form.control })
+  const previewDoc = useMemo(
+    () => buildVoucherDocument({ values: watched as Partial<CreateVoucherFormData>, linkedRfiNumber: rfi?.requestNumber, linkedInsuredName: rfi?.clientName }),
+    [watched, rfi?.requestNumber, rfi?.clientName],
+  )
 
   // Pre-fill rfiId once the RFI query resolves (covers the case where
   // the query param arrives after initial mount).
@@ -132,7 +142,11 @@ export function VoucherCreateClient() {
         />
       </div>
 
-      <div className="flex flex-1 min-h-0 gap-0">
+      <DocumentWorkspace
+        label="Voucher"
+        preview={<FinanceDocumentPreview document={previewDoc} />}
+        editor={
+      <div className="flex flex-1 min-h-0 min-w-0 gap-0">
         {/* Section nav */}
         <div
           className="w-[188px] flex-shrink-0 border-r border-[#edf1f5] py-4 px-3 sticky top-[56px] h-fit"
@@ -177,16 +191,16 @@ export function VoucherCreateClient() {
 
           <form onSubmit={handleSubmit(onSubmit)} noValidate>
             <div className="flex flex-col gap-0 divide-y divide-[#f0f4f7]">
-              <div id="voucher"   className="pb-8">
+              <div id="voucher" data-sync="voucher"   className="pb-8">
                 <VoucherInfoSection
                   form={form}
-                  linkedRfiNumber={rfi?.id}
-                  linkedInsuredName={rfi?.insured}
+                  linkedRfiNumber={rfi?.requestNumber}
+                  linkedInsuredName={rfi?.clientName}
                 />
               </div>
-              <div id="payment"   className="py-8"><VoucherPaymentSection  form={form} /></div>
-              <div id="bank"      className="py-8"><VoucherBankSection     form={form} /></div>
-              <div id="approval"  className="py-8"><VoucherApprovalSection form={form} /></div>
+              <div id="payment" data-sync="payment"   className="py-8"><VoucherPaymentSection  form={form} /></div>
+              <div id="bank" data-sync="bank"      className="py-8"><VoucherBankSection     form={form} /></div>
+              <div id="approval" data-sync="approval"  className="py-8"><VoucherApprovalSection form={form} /></div>
               <div id="documents" className="py-8">
                 <div className="mb-4 pb-3 border-b border-[#edf1f5]">
                   <h4 className="text-[13px] font-semibold text-[#18273a]">Attachments</h4>
@@ -200,6 +214,8 @@ export function VoucherCreateClient() {
           </form>
         </div>
       </div>
+        }
+      />
 
       {/* Sticky footer */}
       <div

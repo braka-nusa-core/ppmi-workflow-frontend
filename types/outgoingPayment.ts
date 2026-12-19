@@ -1,60 +1,97 @@
 /**
- * Frontend Outgoing Payment (Accounts Payable) types.
- * Mirrors the latest Finance API Specification, Module 4.
+ * Frontend Outgoing Payment (AP) types.
+ * Matches Phase 4B backend contract: policy-scoped, participant-grouped.
  */
 
 // ─── Status ────────────────────────────────────────────────────────
 export type OutgoingPaymentStatus = 'WAITING_PAYMENT' | 'PARTIAL_PAYMENT' | 'FULLY_PAID'
 
-// ─── List item ─────────────────────────────────────────────────────
-export interface OutgoingPaymentListItem {
-  id:                     string
-  docNumber:              string
-  invoiceId:              string
-  invoiceNumber:          string
-  insuredName:            string
-  insuranceCompanyId:     string
-  insuranceCompanyName:   string
-  paymentDate:            string
-  amount:                 number
-  bankReference?:         string
-  status:                 OutgoingPaymentStatus
-  createdAt:              string
+// ─── Installment ───────────────────────────────────────────────────
+export interface OutgoingInstallmentItem {
+  id:               string
+  paymentId:        string
+  installmentOrder: number
+  amount:           string
+  amountInWords?:   string
+  paymentDate:      string
+  notes?:           string
+  proofUrl?:        string
+  createdAt:        string
 }
 
-// ─── Full document ────────────────────────────────────────────────
-export interface OutgoingPaymentDocument extends OutgoingPaymentListItem {
-  createdBy: string
-  updatedAt: string
+// ─── Payment (nested in participant) ──────────────────────────────
+export interface OutgoingPaymentItem {
+  id:            string
+  participantId: string
+  amount:        string
+  amountInWords?: string
+  currency:      string
+  notes?:        string
+  status:        OutgoingPaymentStatus
+  installments:  OutgoingInstallmentItem[]
+  paid:          string
+  createdAt:     string
+  updatedAt:     string
 }
 
-// ─── Insurer obligation (computed client-side from Policy Placement
-// share data, not returned directly by this module's own endpoints —
-// see lib/api/outgoingPayment.ts for how this is assembled) ────────
-export interface InsurerObligation {
-  insuranceCompanyId:   string
-  insuranceCompanyName: string
-  role:                 'leader' | 'member'
-  sharePercentage:      number
-  obligationAmount:     number   // invoice.totalAmount * sharePercentage / 100
-  paidAmount:           number   // sum of existing AP rows against this insurer for this invoice
-  remainingAmount:      number
-  status:                OutgoingPaymentStatus
+// ─── Insurance Company ────────────────────────────────────────────
+export interface InsuranceCompanySummary {
+  id:   string
+  code?: string
+  name: string
 }
 
-// ─── Create payload ────────────────────────────────────────────────
+// ─── Participant (root-level list item) ───────────────────────────
+export interface PolicyParticipantWithPayment {
+  id:               string
+  quotationId:      string
+  orderNo:          number
+  role:             string
+  share:            number
+  suggestedAmount:  string | null
+  insuranceCompany: InsuranceCompanySummary
+  outgoingPayment:  OutgoingPaymentItem | null
+  createdAt:        string
+}
+
+// ─── Invoice summary ──────────────────────────────────────────────
+export interface InvoiceSummary {
+  id:            string
+  invoiceNumber: string
+  currency:      string
+  nettPremium:   string
+}
+
+// ─── List response (policy-scoped) ────────────────────────────────
+export interface OutgoingPaymentListResponse {
+  policyId:     string
+  invoice:      InvoiceSummary | null
+  participants: PolicyParticipantWithPayment[]
+}
+
+// ─── Create payment payload ───────────────────────────────────────
 export interface CreateOutgoingPaymentPayload {
-  invoiceId:          string
-  insuranceCompanyId: string
-  paymentDate:        string
-  amount:             number
-  bankReference?:     string
+  policyParticipantId: string
+  amount:              number
+  currency?:           string
+  notes?:              string
 }
 
-// ─── Filters ───────────────────────────────────────────────────────
+// ─── Update payment payload ───────────────────────────────────────
+export interface UpdateOutgoingPaymentPayload {
+  amount?:   number
+  currency?: string
+  notes?:    string | null
+}
+
+// ─── Create installment payload ───────────────────────────────────
+export interface CreateOutgoingInstallmentPayload {
+  amount:       number
+  paymentDate:  string
+  notes?:       string
+}
+
+// ─── Filters (policy-scoped, no global flat list) ────────────────
 export interface OutgoingPaymentFilters {
-  search?:              string
-  status?:              OutgoingPaymentStatus
-  invoiceId?:           string
-  insuranceCompanyId?:  string
+  policyId: string
 }

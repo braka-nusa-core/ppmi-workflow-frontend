@@ -6,7 +6,7 @@ import { getDemoDataset } from '../registry'
 
 export * from '../../api/payment'
 
-export const fetchPaymentList: typeof real.fetchPaymentList = async (filters = {}) =>
+export const fetchPaymentList: typeof real.fetchPaymentList = async (invoiceId, filters = {}) =>
   demoList(getDemoDataset().paymentList, filters, {
     searchFields: ['docNumber', 'invoiceNumber', 'voucherNumber', 'insuredName'],
     filters:      { paymentStatus: 'paymentStatus', verificationStatus: 'verificationStatus', division: 'division' },

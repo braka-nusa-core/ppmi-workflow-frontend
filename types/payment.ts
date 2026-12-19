@@ -17,6 +17,14 @@ export type PaymentStatus =
   // Frontend-computed convenience (not part of the backend contract):
   | 'OVERDUE'   // UNPAID/PARTIAL + dueDate < today
 
+// ─── Balance Summary (from invoice-scoped payment list endpoint) ──
+export interface PaymentBalanceSummary {
+  balanceDue:   number
+  paid:         number
+  remaining:    number
+  status:       PaymentStatus
+}
+
 // ─── Installment (frontend-side grouping concept — see
 // lib/adapters/payment.ts header note: the backend Payment model is
 // flat, this sub-array is always empty from the adapter today) ────

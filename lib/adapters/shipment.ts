@@ -1,174 +1,88 @@
 /**
- * Shipment adapters — map raw backend DocumentShipment records to
- * frontend ShipmentListItem/ShipmentDocument shapes, and map frontend
- * create/update payloads to BackendCreateShipmentPayload.
- *
- * Same pattern as lib/adapters/qs.ts / voucher.ts / payment.ts.
+ * Shipment adapters — backend wire shapes (types/backend/shipment.ts) ↔ frontend
+ * shapes (types/shipment.ts). Pure functions; no I/O.
  */
-
 import type {
-  ShipmentDocument,
-  ShipmentListItem,
-  CreateShipmentPayload,
-  UpdateShipmentPayload,
-  ShipmentFilters,
+  ShipmentAttachment, ShipmentDocument, ShipmentListItem,
+  CreateShipmentPayload, UpdateShipmentPayload, DeliverShipmentPayload,
 } from '@/types/shipment'
 import type {
-  BackendShipmentItem,
-  BackendShipmentDetail,
-  BackendCreateShipmentPayload,
-  BackendUpdateShipmentPayload,
-  BackendShipmentQueryParams,
+  BackendShipmentDetail, BackendShipmentDocumentItem, BackendShipmentListItem,
+  BackendCreateShipmentPayload, BackendUpdateShipmentPayload, BackendDeliverShipmentPayload,
 } from '@/types/backend/shipment'
 
-// ─── Helpers ──────────────────────────────────────────────────────
-function toISO(value: string | Date | null | undefined): string {
-  if (!value) return ''
-  if (value instanceof Date) return value.toISOString()
-  return value
+const opt = (v: string | null | undefined): string | undefined => (v == null || v === '' ? undefined : v)
+
+/** `YYYY-MM-DD` (date input) → ISO instant; ISO passes through. */
+export function dateInputToISO(v: string): string {
+  return v.includes('T') ? v : `${v}T00:00:00.000Z`
+}
+/** ISO instant → `YYYY-MM-DD` for a date input. */
+export function isoToDateInput(v: string | null | undefined): string {
+  return v ? v.slice(0, 10) : ''
 }
 
-/**
- * Convert a date-input value ("YYYY-MM-DD") to a full ISO-8601 DateTime
- * string required by Prisma ("YYYY-MM-DDTHH:mm:ss.sssZ").
- *
- * Same convention as qs.ts/voucher.ts's dateInputToISO, invoice.ts's
- * toOutboundDate, and payment.ts's dateInputToISO. shipping_date is
- * validated by the backend with z.string().datetime(), which is even
- * stricter than the other modules' bare z.string().min(1) — it requires
- * a genuine full ISO-8601 datetime, so this conversion is mandatory here,
- * not just good practice.
- */
-function dateInputToISO(dateStr: string | undefined | null): string | undefined {
-  if (!dateStr) return undefined
-  if (dateStr.includes('T')) return dateStr   // already a full DateTime — pass through
-  return `${dateStr}T00:00:00.000Z`
-}
-
-// ════════════════════════════════════════════════════════════════
-// RESPONSE ADAPTERS  (backend → frontend)
-// ════════════════════════════════════════════════════════════════
-
-export function mapShipmentListItem(item: BackendShipmentItem): ShipmentListItem {
+export function mapShipmentAttachment(d: BackendShipmentDocumentItem): ShipmentAttachment {
   return {
-    id:             item.id,
-    docNumber:      item.id,
-    invoiceId:      item.invoice_id ?? '',
-    invoiceNumber:  item.invoice?.invoice_number ?? '',
-    paymentId:      item.payment_id ?? undefined,
-    courier:        item.courier,
-    trackingNumber: item.tracking_number,
-    shippingDate:   toISO(item.shipping_date),
-    createdAt:      toISO(item.created_at),
+    id:           d.id,
+    documentType: d.documentType ?? '—',
+    fileName:     d.fileName ?? '—',
+    url:          opt(d.url),
+    createdAt:    d.createdAt,
   }
 }
 
-export function mapShipmentDetail(item: BackendShipmentDetail): ShipmentDocument {
+export function mapShipmentListItem(s: BackendShipmentListItem): ShipmentListItem {
   return {
-    id:                     item.id,
-    docNumber:              item.id,
-
-    invoiceId:              item.invoice_id ?? '',
-    invoiceNumber:          item.invoice?.invoice_number ?? '',
-    paymentId:              item.payment_id ?? undefined,
-
-    courier:                item.courier,
-    trackingNumber:         item.tracking_number,
-    shippingDate:           toISO(item.shipping_date),
-
-    shippingProofId:        item.shipping_proof?.id ?? item.shipping_proof_id ?? undefined,
-    shippingProofFileName:  item.shipping_proof?.file_name ?? undefined,
-    shippingProofFileUrl:   item.shipping_proof?.file_url ?? undefined,
-
-    division:               undefined,   // not in backend response — no division relation on Shipment
-
-    createdAt:              toISO(item.created_at),
-    updatedAt:              toISO(item.updated_at),
+    id:             s.id,
+    docNumber:      s.id,
+    invoiceId:      s.invoiceId,
+    invoiceNumber:  s.invoice?.invoiceNumber ?? s.invoiceId,
+    courier:        opt(s.courier),
+    trackingNumber: opt(s.trackingNumber),
+    shipmentDate:   opt(s.shipmentDate),
+    receiver:       opt(s.receiver),
+    receivedDate:   opt(s.receivedDate),
+    status:         s.status,
+    createdAt:      s.createdAt,
   }
 }
 
-// ════════════════════════════════════════════════════════════════
-// REQUEST ADAPTERS  (frontend → backend)
-// ════════════════════════════════════════════════════════════════
-
-/**
- * Map frontend CreateShipmentFormData → BackendCreateShipmentPayload.
- */
-export function mapCreateShipmentPayload(payload: CreateShipmentPayload): BackendCreateShipmentPayload {
+export function mapShipmentDetail(s: BackendShipmentDetail): ShipmentDocument {
   return {
-    invoice_id:      payload.invoiceId,
-    courier:         payload.courier,
-    tracking_number: payload.trackingNumber,
-    shipping_date:   dateInputToISO(payload.shippingDate) ?? payload.shippingDate,
-    ...(payload.paymentId       ? { payment_id: payload.paymentId }             : {}),
-    ...(payload.shippingProofId ? { shipping_proof_id: payload.shippingProofId } : {}),
+    ...mapShipmentListItem(s),
+    notes:         opt(s.notes),
+    invoiceStatus: s.invoice && 'status' in s.invoice ? s.invoice.status : undefined,
+    documents:     (s.documents ?? []).map(mapShipmentAttachment),
+    updatedAt:     s.updatedAt,
   }
 }
 
-/**
- * Map partial update fields → BackendUpdateShipmentPayload (all optional).
- */
-export function mapUpdateShipmentPayload(payload: UpdateShipmentPayload): BackendUpdateShipmentPayload {
-  const result: BackendUpdateShipmentPayload = {}
-  if (payload.invoiceId)        result.invoice_id         = payload.invoiceId
-  if (payload.paymentId)        result.payment_id         = payload.paymentId
-  if (payload.courier)          result.courier            = payload.courier
-  if (payload.trackingNumber)   result.tracking_number    = payload.trackingNumber
-  if (payload.shippingDate)     result.shipping_date      = dateInputToISO(payload.shippingDate)
-  if (payload.shippingProofId)  result.shipping_proof_id  = payload.shippingProofId
-  return result
+/** Create: empty fields are simply not sent (backend text fields must be non-empty). */
+export function mapCreateShipmentPayload(p: CreateShipmentPayload): BackendCreateShipmentPayload {
+  const out: BackendCreateShipmentPayload = {}
+  if (p.courier?.trim())        out.courier = p.courier.trim()
+  if (p.trackingNumber?.trim()) out.trackingNumber = p.trackingNumber.trim()
+  if (p.shipmentDate)           out.shipmentDate = dateInputToISO(p.shipmentDate)
+  if (p.receiver?.trim())       out.receiver = p.receiver.trim()
+  if (p.notes?.trim())          out.notes = p.notes.trim()
+  return out
 }
 
-/**
- * Map frontend ShipmentFilters → BackendShipmentQueryParams.
- */
-export function mapShipmentQueryParams(
-  filters: ShipmentFilters & {
-    page?:     number
-    pageSize?: number
-    sortBy?:   string
-    sortDir?:  'asc' | 'desc'
-  }
-): BackendShipmentQueryParams {
-  const SORT_FIELD_MAP: Record<string, string> = {
-    docNumber:      'id',
-    courier:        'courier',
-    trackingNumber: 'tracking_number',
-    shippingDate:   'shipping_date',
-    createdAt:      'created_at',
-    updatedAt:      'updated_at',
-  }
-
-  const params: BackendShipmentQueryParams = {}
-
-  if (filters.search)    params.search      = filters.search
-  if (filters.invoiceId) params.invoice_id  = filters.invoiceId
-  if (filters.paymentId) params.payment_id  = filters.paymentId
-  if (filters.page)      params.page        = String(filters.page)
-  if (filters.pageSize)  params.limit       = String(filters.pageSize)
-  if (filters.sortDir)   params.sort_order  = filters.sortDir
-  if (filters.sortBy && SORT_FIELD_MAP[filters.sortBy]) {
-    params.sort_by = SORT_FIELD_MAP[filters.sortBy]
-  }
-
-  return params
+/** Update: a field the form sends empty is cleared with null (the backend accepts nullable fields). */
+export function mapUpdateShipmentPayload(p: UpdateShipmentPayload): BackendUpdateShipmentPayload {
+  const out: BackendUpdateShipmentPayload = {}
+  if (p.courier !== undefined)        out.courier = p.courier.trim() || null
+  if (p.trackingNumber !== undefined) out.trackingNumber = p.trackingNumber.trim() || null
+  if (p.shipmentDate !== undefined)   out.shipmentDate = p.shipmentDate ? dateInputToISO(p.shipmentDate) : null
+  if (p.receiver !== undefined)       out.receiver = p.receiver.trim() || null
+  if (p.notes !== undefined)          out.notes = p.notes.trim() || null
+  return out
 }
 
-// ─── Pagination adapter ───────────────────────────────────────────
-export function mapShipmentListPagination(
-  items: ShipmentListItem[],
-  totalPages: number,
-  currentPage: number,
-  pageSize: number
-) {
+export function mapDeliverPayload(p: DeliverShipmentPayload): BackendDeliverShipmentPayload {
   return {
-    success: true,
-    data:    items,
-    pagination: {
-      page:       currentPage,
-      pageSize,
-      total:      totalPages * pageSize,
-      totalPages,
-    },
+    receivedDate: dateInputToISO(p.receivedDate),
+    ...(p.receiver?.trim() && { receiver: p.receiver.trim() }),
   }
 }

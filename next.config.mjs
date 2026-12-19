@@ -5,19 +5,11 @@ import { fileURLToPath } from 'node:url'
 const projectRoot = path.dirname(fileURLToPath(import.meta.url))
 
 // ─── Demo mode (NEXT_PUBLIC_DEMO_MODE=true) ─────────────────────────
-// Downstream modules whose BACKEND is not confirmed live. In demo mode the
-// import '@/lib/api/<module>' is replaced at build time with
-// lib/demo/api/<module>.ts, a facade that serves the local demo registry for
-// READ calls and re-exports the real module for everything else. Components
-// are untouched; with the flag off no plugin is registered, so the real API
-// layer is used exactly as before. QS/quotation modules (lib/api/quotations,
-// pni, hm, cargo, …) are deliberately NOT listed and are never replaced.
+// Policy, RFI, and Invoice are production-integrated and always use real backend.
+// Voucher, Payment, OutgoingPayment, Shipment remain demo-capable pending integration.
 const DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === 'true'
 const DEMO_API_MODULES = [
-  'policy',
-  'rfi',
   'voucher',
-  'invoice',
   'payment',
   'outgoingPayment',
   'shipment',

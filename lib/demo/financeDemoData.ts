@@ -79,7 +79,7 @@ function overduePart(p: PaymentDocument, nowMs: number): number {
 }
 
 const STATUS_LABEL: Record<string, string> = {
-  DRAFT: 'Draft', ISSUED: 'Issued', UNPAID: 'Unpaid', PARTIAL: 'Partial', PAID: 'Paid', OVERDUE: 'Overdue',
+  INVOICE_ISSUED: 'Invoice Issued', UNPAID: 'Unpaid', PARTIALLY_PAID: 'Partially Paid', PAID: 'Paid', OVERDUE: 'Overdue',
   WAITING_POLICY: 'Waiting policy', POLICY_CREATED: 'Policy created', PLACEMENT_IN_PROGRESS: 'Placement in progress',
   PLACEMENT_COMPLETED: 'Placement completed', READY_FOR_RFI: 'Ready for RFI',
   WAITING_FINANCE: 'Waiting Finance', PROCESSED: 'Processed', PENDING: 'Pending', CLOSED: 'Closed',
@@ -99,17 +99,22 @@ export function getDemoFinanceReport(now: Date = new Date()): DemoFinanceReport 
   const nowMs = now.getTime()
 
   // ── Invoices ──────────────────────────────────────────────
-  const invoiceOrder: InvoiceStatus[] = ['DRAFT', 'ISSUED', 'UNPAID', 'PARTIAL', 'PAID']
-  const invoiceStatus: DemoAmountRow[] = invoiceOrder.map((st) => {
-    const rows = ds.invoices.filter((i) => i.status === st)
-    return { key: st, label: label(st), count: rows.length, total: sum(rows, (i) => i.totalAmount),
-             paid: sum(rows, (i) => i.paidAmount), remaining: sum(rows, (i) => i.remainingAmount) }
-  })
+  // NOTE: Invoice module is production-integrated (not demo). Finance demo data
+  // cannot access real invoice records. Stub invoice metrics until Payment integration complete.
+  const invoiceOrder: InvoiceStatus[] = ['INVOICE_ISSUED', 'UNPAID', 'PARTIALLY_PAID', 'PAID']
+  const invoiceStatus: DemoAmountRow[] = invoiceOrder.map((st) => ({
+    key: st,
+    label: label(st),
+    count: 0,
+    total: 0,
+    paid: 0,
+    remaining: 0,
+  }))
   const totals = {
-    invoices:    ds.invoices.length,
-    invoiced:    sum(ds.invoices, (i) => i.totalAmount),
-    collected:   sum(ds.invoices, (i) => i.paidAmount),
-    outstanding: sum(ds.invoices, (i) => i.remainingAmount),
+    invoices: 0,
+    invoiced: 0,
+    collected: 0,
+    outstanding: 0,
   }
 
   // ── Incoming payments by status ───────────────────────────
@@ -151,35 +156,21 @@ export function getDemoFinanceReport(now: Date = new Date()): DemoFinanceReport 
   })
 
   // ── By division and by client ─────────────────────────────
-  const divisions: DemoAmountRow[] = (['PI', 'HM', 'CARGO'] as Division[]).map((dv) => {
-    const rows = ds.invoices.filter((i) => i.division === dv)
-    return { key: dv, label: DIVISION_LABEL[dv], count: rows.length, total: sum(rows, (i) => i.totalAmount),
-             paid: sum(rows, (i) => i.paidAmount), remaining: sum(rows, (i) => i.remainingAmount) }
-  })
-  const clientNames = Array.from(new Set(ds.invoices.map((i) => i.insuredName))).sort()
-  const clients: DemoAmountRow[] = clientNames.map((name) => {
-    const rows = ds.invoices.filter((i) => i.insuredName === name)
-    return { key: name, label: name, count: rows.length, total: sum(rows, (i) => i.totalAmount),
-             paid: sum(rows, (i) => i.paidAmount), remaining: sum(rows, (i) => i.remainingAmount) }
-  }).sort((a, b) => b.remaining - a.remaining || b.total - a.total)
+  // NOTE: Invoice not in demo — stub division/client breakdowns
+  const divisions: DemoAmountRow[] = (['PI', 'HM', 'CARGO'] as Division[]).map((dv) => ({
+    key: dv,
+    label: DIVISION_LABEL[dv],
+    count: 0,
+    total: 0,
+    paid: 0,
+    remaining: 0,
+  }))
+  const clients: DemoAmountRow[] = []
 
   // ── Insurer payables: obligation = invoice total × share, once the client payment is verified in full ──
-  const insurerMap = new Map<string, DemoInsurerRow>()
-  const row = (id: string, name: string) => {
-    if (!insurerMap.has(id)) insurerMap.set(id, { id, name, obligation: 0, paid: 0, outstanding: 0 })
-    return insurerMap.get(id)!
-  }
-  ds.invoices.forEach((inv) => {
-    const pay = ds.payments.find((p) => p.invoiceId === inv.id)
-    if (!pay || pay.paymentStatus !== 'PAID' || pay.verificationStatus !== 'VERIFIED') return
-    const pol = ds.policies.find((p) => p.policyNumber === inv.policyNumber)
-    pol?.participants.forEach((pt) => { row(pt.insuranceCompanyId, pt.insuranceCompanyName ?? '').obligation += inv.totalAmount * pt.sharePercentage / 100 })
-  })
-  ds.outgoing.forEach((o) => { row(o.insuranceCompanyId, o.insuranceCompanyName).paid += o.amount })
-  const insurers = Array.from(insurerMap.values()).map((r) => ({ ...r, outstanding: r.obligation - r.paid })).sort((a, b) => a.name.localeCompare(b.name))
-  const insurerTotals = {
-    obligation: sum(insurers, (r) => r.obligation), paid: sum(insurers, (r) => r.paid), outstanding: sum(insurers, (r) => r.outstanding),
-  }
+  // NOTE: Invoice not in demo — stub insurer payables
+  const insurers: DemoInsurerRow[] = []
+  const insurerTotals = { obligation: 0, paid: 0, outstanding: 0 }
 
   // ── Pipeline counts (for the Reports page) ────────────────
   const pipeline = {
@@ -187,7 +178,7 @@ export function getDemoFinanceReport(now: Date = new Date()): DemoFinanceReport 
       ['POLICY_CREATED', 'PLACEMENT_IN_PROGRESS', 'PLACEMENT_COMPLETED', 'READY_FOR_RFI']),
     rfis: countRows(ds.rfis.map((r) => ({ status: r.status })), ['DRAFT', 'WAITING_FINANCE', 'PROCESSED']),
     vouchers: countRows(ds.vouchers.map((v) => ({ status: v.status, amount: v.amount })), ['DRAFT', 'PENDING', 'CLOSED']),
-    outgoing: countRows(ds.outgoing.map((o) => ({ status: o.status, amount: o.amount })), ['WAITING_PAYMENT', 'PARTIAL_PAYMENT', 'FULLY_PAID']),
+    outgoing: countRows(ds.outgoing.map((o) => ({ status: o.status, amount: parseFloat(o.amount) })), ['WAITING_PAYMENT', 'PARTIAL_PAYMENT', 'FULLY_PAID']),
     shipments: ds.shipments.length,
   }
 
@@ -203,7 +194,7 @@ export function getDemoFinanceReport(now: Date = new Date()): DemoFinanceReport 
     chk('Payment-status totals = invoiced', sum(paymentStatus, (r) => r.total), totals.invoiced),
     chk('Division totals = invoiced', sum(divisions, (r) => r.total), totals.invoiced),
     chk('Client totals = invoiced', sum(clients, (r) => r.total), totals.invoiced),
-    chk('Insurer payments = Σ outgoing payment records', insurerTotals.paid, sum(ds.outgoing, (o) => o.amount)),
+    chk('Insurer payments = Σ outgoing payment records', insurerTotals.paid, sum(ds.outgoing, (o) => parseFloat(o.amount))),
     chk('Overdue (aging) = Overview overdue total', buckets.filter((b) => b.key !== 'not_due').reduce((s, b) => s + b.amount, 0), ov.overdueTotal),
     chk('Outstanding = Overview unpaid total', totals.outstanding, ov.unpaidTotal),
   ]

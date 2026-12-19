@@ -1,248 +1,257 @@
+// components/invoice/InvoiceFormSections.tsx
+// Form sections for Invoice create/edit
+
 'use client'
 
-import type { UseFormReturn }    from 'react-hook-form'
+import type { UseFormReturn } from 'react-hook-form'
 import type { CreateInvoiceFormData } from '@/lib/validations/invoice'
-import { FormField, FormSection } from '@/components/form/FormField'
-import { Input, Textarea } from '@/components/ui/Input'
-import { CurrencyInput }          from '@/components/form/CurrencyInput'
-import { cn }                     from '@/lib/utils'
+import { FormField } from '@/components/form/FormField'
 
-type InvForm = UseFormReturn<CreateInvoiceFormData>
-interface SectionProps { form: InvForm }
-
-// const PAYMENT_TERMS_OPTIONS = [
-//   { value: 'NET_14',  label: 'Net 14 days'  },
-//   { value: 'NET_30',  label: 'Net 30 days'  },
-//   { value: 'NET_45',  label: 'Net 45 days'  },
-//   { value: 'NET_60',  label: 'Net 60 days'  },
-//   { value: 'CUSTOM',  label: 'Custom terms' },
-// ]
-
-// ─── 1. Invoice Information ──────────────────────────────────────
-export function InvoiceInfoSection({ form, linkedVoucherNumber }: SectionProps & { linkedVoucherNumber?: string }) {
-  const { register, formState: { errors }, watch, setValue } = form
-
-  return (
-    <FormSection title="Invoice Information" description="Core invoice details and policy period" columns={2}>
-      {/* Division toggle */}
-      <FormField label="Division" required error={errors.division?.message}>
-        <div className="flex gap-2">
-          {(['PI', 'HM'] as const).map((d) => (
-            <button
-              key={d}
-              type="button"
-              onClick={() => setValue('division', d, { shouldValidate: true })}
-              className={cn(
-                'flex-1 h-9 rounded-md text-[12px] font-semibold border transition-all duration-100',
-                watch('division') === d
-                  ? 'bg-[#123d6b] text-white border-[#123d6b]'
-                  : 'bg-white text-[#3a5068] border-[#b5cede] hover:border-[#7a8fa3]'
-              )}
-            >
-              {d === 'PI' ? 'P&I' : 'H&M'}
-            </button>
-          ))}
-        </div>
-      </FormField>
-
-      {/* Linked Voucher Invoice — read-only if from Voucher Invoice flow */}
-      <FormField label="Linked Voucher Invoice" required error={errors.voucherInvoiceId?.message}>
-        {linkedVoucherNumber ? (
-          <div className="form-input flex items-center gap-2 bg-[#f7f9fb] cursor-not-allowed">
-            <span className="text-[12px] font-mono text-[#123d6b] font-semibold">{linkedVoucherNumber}</span>
-            <span className="text-[11px] text-[#7a8fa3] ml-auto">Auto-linked</span>
-          </div>
-        ) : (
-          <Input
-            placeholder="e.g. VCH-2026-0143"
-            error={!!errors.voucherInvoiceId}
-            {...register('voucherInvoiceId')}
-          />
-        )}
-      </FormField>
-
-      <FormField label="Issue Date" required error={errors.issueDate?.message}>
-        <Input type="date" error={!!errors.issueDate} {...register('issueDate')} />
-      </FormField>
-
-      <FormField label="Due Date" required error={errors.dueDate?.message}>
-        <Input type="date" error={!!errors.dueDate} {...register('dueDate')} />
-      </FormField>
-    </FormSection>
-  )
+interface Props {
+  form: UseFormReturn<CreateInvoiceFormData>
 }
 
-// ─── 2. Billing Information ──────────────────────────────────────
-export function BillingInfoSection({ form }: SectionProps) {
-  const { register, formState: { errors } } = form
-  return (
-    <FormSection title="Billing Information" description="Insured details and billing address" columns={2}>
-      <FormField label="Insured Name" required error={errors.insuredName?.message} className="col-span-2">
-        <Input
-          placeholder="e.g. PT Soechi Lines Tbk"
-          error={!!errors.insuredName}
-          {...register('insuredName')}
-        />
-      </FormField>
-      <FormField label="Vessel Name">
-        <Input placeholder="e.g. MV Soechi Cilacap" {...register('vesselName')} />
-      </FormField>
-      <FormField label="Billing Contact">
-        <Input placeholder="+62 21 xxxxxxx" {...register('billingContact')} />
-      </FormField>
-      <FormField label="Billing Address" className="col-span-2">
-        <Input placeholder="Full billing address" {...register('billingAddress')} />
-      </FormField>
-    </FormSection>
-  )
-}
+export function InvoiceFormSections({ form }: Props) {
+  const { register, setValue, watch, formState: { errors } } = form
+  const items = watch('items') ?? []
 
-// ─── 3. Payment / Financial Information ─────────────────────────
-export function PaymentInfoSection({ form }: SectionProps) {
-  const { register, formState: { errors }, watch, setValue } = form
-  const currency  = watch('currency') || 'IDR'
-  const subtotal  = watch('subtotal')  || 0
-  const taxRate   = watch('taxRate')   || 0
-  const discount  = watch('discount')  || 0
-  const taxAmount = (subtotal * taxRate) / 100
-  const total     = subtotal + taxAmount - discount
+  const addItem = () => {
+    setValue('items', [...items, { description: '' }])
+  }
+
+  const removeItem = (idx: number) => {
+    setValue('items', items.filter((_, i) => i !== idx))
+  }
+
+  const updateItem = (idx: number, field: string, value: string) => {
+    const updated = [...items]
+    updated[idx] = { ...updated[idx], [field]: value }
+    setValue('items', updated)
+  }
 
   return (
-    <FormSection title="Payment Information" description="Amount, tax, and payment terms" columns={2}>
-      {/* Currency */}
-      <FormField label="Currency" required className="col-span-2">
-        <div className="flex gap-2">
-          {(['IDR', 'USD'] as const).map((c) => (
-            <button
-              key={c}
-              type="button"
-              onClick={() => setValue('currency', c, { shouldValidate: true })}
-              className={cn(
-                'w-24 h-9 rounded-md text-[12px] font-semibold border transition-all duration-100',
-                currency === c
-                  ? 'bg-[#123d6b] text-white border-[#123d6b]'
-                  : 'bg-white text-[#3a5068] border-[#b5cede] hover:border-[#7a8fa3]'
-              )}
+    <div className="space-y-6">
+      {/* Invoice Info */}
+      <section>
+        <h3 className="text-sm font-semibold text-gray-900 mb-4">Invoice Information</h3>
+        <div className="grid grid-cols-2 gap-4">
+          <FormField label="Invoice Number" error={errors.invoiceNumber?.message}>
+            <input
+              {...register('invoiceNumber')}
+              className="w-full px-3 py-2 border rounded-lg text-sm"
+            />
+          </FormField>
+          <FormField label="Currency" error={errors.currency?.message}>
+            <select
+              {...register('currency')}
+              className="w-full px-3 py-2 border rounded-lg text-sm"
             >
-              {c}
-            </button>
-          ))}
+              <option value="IDR">IDR</option>
+              <option value="USD">USD</option>
+            </select>
+          </FormField>
+          <FormField label="Issue Date" error={errors.issueDate?.message}>
+            <input
+              type="date"
+              {...register('issueDate')}
+              className="w-full px-3 py-2 border rounded-lg text-sm"
+            />
+          </FormField>
+          <FormField label="Due Date" error={errors.dueDate?.message}>
+            <input
+              type="date"
+              {...register('dueDate')}
+              className="w-full px-3 py-2 border rounded-lg text-sm"
+            />
+          </FormField>
+          <FormField label="Payment Term Days" error={errors.paymentTermDays?.message}>
+            <input
+              type="number"
+              {...register('paymentTermDays', { valueAsNumber: true })}
+              min={0}
+              max={365}
+              className="w-full px-3 py-2 border rounded-lg text-sm"
+            />
+          </FormField>
         </div>
-      </FormField>
+      </section>
 
-      {/* Subtotal */}
-      <FormField label="Invoice Amount (Subtotal)" required error={errors.subtotal?.message}>
-        <CurrencyInput
-          currency={currency as 'IDR' | 'USD'}
-          onChange={(val) => setValue('subtotal', val, { shouldValidate: true })}
-        />
-      </FormField>
+      {/* Billing Info */}
+      <section>
+        <h3 className="text-sm font-semibold text-gray-900 mb-4">Billing Information</h3>
+        <div className="grid grid-cols-2 gap-4">
+          <FormField label="Bill To Name" error={errors.billToName?.message} required>
+            <input
+              {...register('billToName')}
+              className="w-full px-3 py-2 border rounded-lg text-sm"
+            />
+          </FormField>
+          <FormField label="Bill To Address" error={errors.billToAddress?.message}>
+            <input
+              {...register('billToAddress')}
+              className="w-full px-3 py-2 border rounded-lg text-sm"
+            />
+          </FormField>
+          <FormField label="Insurance Type" error={errors.insuranceTypeLabel?.message}>
+            <input
+              {...register('insuranceTypeLabel')}
+              className="w-full px-3 py-2 border rounded-lg text-sm"
+            />
+          </FormField>
+          <FormField label="Cover Name" error={errors.coverName?.message}>
+            <input
+              {...register('coverName')}
+              className="w-full px-3 py-2 border rounded-lg text-sm"
+            />
+          </FormField>
+        </div>
+      </section>
 
-      {/* Tax Rate */}
-      <FormField label="Tax Rate (%)" hint="e.g. 11 for PPN 11%">
-        <Input
-          type="number"
-          step="0.1"
-          min="0"
-          max="100"
-          placeholder="0"
-          {...register('taxRate', { valueAsNumber: true })}
-        />
-      </FormField>
-
-      {/* Discount */}
-      <FormField label="Discount" hint="Optional deduction">
-        <CurrencyInput
-          currency={currency as 'IDR' | 'USD'}
-          onChange={(val) => setValue('discount', val)}
-        />
-      </FormField>
-
-      {/* Total preview */}
-      {subtotal > 0 && (
-        <div className="col-span-2 flex items-center justify-between px-4 py-3 rounded-lg bg-[#f7f9fb] border border-[#d5e3ef]">
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between gap-12">
-              <span className="text-[11px] text-[#7a8fa3]">Subtotal</span>
-              <span className="text-[12px] text-[#18273a] tabular-nums font-medium">
-                {currency} {subtotal.toLocaleString()}
-              </span>
+      {/* Line Items */}
+      <section>
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-sm font-semibold text-gray-900">Line Items</h3>
+          <button
+            type="button"
+            onClick={addItem}
+            className="text-xs text-blue-600 hover:underline"
+          >
+            + Add Item
+          </button>
+        </div>
+        <div className="space-y-4">
+          {items.map((item, idx) => (
+            <div key={idx} className="p-4 border rounded-lg bg-white">
+              <div className="flex justify-between mb-2">
+                <span className="text-xs font-medium text-gray-500">Item {idx + 1}</span>
+                <button
+                  type="button"
+                  onClick={() => removeItem(idx)}
+                  className="text-xs text-red-500 hover:underline"
+                >
+                  Remove
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <FormField label="Description">
+                  <input
+                    value={item.description ?? ''}
+                    onChange={(e) => updateItem(idx, 'description', e.target.value)}
+                    className="w-full px-3 py-2 border rounded-lg text-sm"
+                  />
+                </FormField>
+                <FormField label="Policy Number">
+                  <input
+                    value={item.policyNumber ?? ''}
+                    onChange={(e) => updateItem(idx, 'policyNumber', e.target.value)}
+                    className="w-full px-3 py-2 border rounded-lg text-sm"
+                  />
+                </FormField>
+                <FormField label="Voyage From">
+                  <input
+                    value={item.voyageFrom ?? ''}
+                    onChange={(e) => updateItem(idx, 'voyageFrom', e.target.value)}
+                    className="w-full px-3 py-2 border rounded-lg text-sm"
+                  />
+                </FormField>
+                <FormField label="Voyage To">
+                  <input
+                    value={item.voyageTo ?? ''}
+                    onChange={(e) => updateItem(idx, 'voyageTo', e.target.value)}
+                    className="w-full px-3 py-2 border rounded-lg text-sm"
+                  />
+                </FormField>
+                <FormField label="Sum Insured">
+                  <input
+                    value={item.sumInsured ?? ''}
+                    onChange={(e) => updateItem(idx, 'sumInsured', e.target.value)}
+                    className="w-full px-3 py-2 border rounded-lg text-sm"
+                  />
+                </FormField>
+                <FormField label="Rate (%)">
+                  <input
+                    value={item.rate ?? ''}
+                    onChange={(e) => updateItem(idx, 'rate', e.target.value)}
+                    className="w-full px-3 py-2 border rounded-lg text-sm"
+                  />
+                </FormField>
+                <FormField label="Total">
+                  <input
+                    value={item.total ?? ''}
+                    onChange={(e) => updateItem(idx, 'total', e.target.value)}
+                    className="w-full px-3 py-2 border rounded-lg text-sm"
+                  />
+                </FormField>
+              </div>
             </div>
-            {taxRate > 0 && (
-              <div className="flex items-center justify-between gap-12">
-                <span className="text-[11px] text-[#7a8fa3]">Tax ({taxRate}%)</span>
-                <span className="text-[12px] text-[#18273a] tabular-nums font-medium">
-                  {currency} {taxAmount.toLocaleString()}
-                </span>
-              </div>
-            )}
-            {discount > 0 && (
-              <div className="flex items-center justify-between gap-12">
-                <span className="text-[11px] text-[#7a8fa3]">Discount</span>
-                <span className="text-[12px] text-[#8c1f1f] tabular-nums font-medium">
-                  − {currency} {discount.toLocaleString()}
-                </span>
-              </div>
-            )}
-          </div>
-          <div className="text-right border-l border-[#d5e3ef] pl-4">
-            <p className="text-[10px] text-[#7a8fa3] uppercase tracking-wider mb-0.5">Total</p>
-            <p className="text-[17px] font-bold text-[#123d6b] tabular-nums">
-              {currency} {total.toLocaleString()}
-            </p>
-          </div>
+          ))}
         </div>
-      )}
+      </section>
 
-      {/* Payment Terms */}
-      <FormField label="Payment Terms" className="col-span-2">
-        <Textarea
-          rows={2}
-          placeholder="e.g. Payment due within 30 days of invoice date. Late payment subject to 1.5% monthly interest."
-          {...register('paymentTerms')}
-        />
-      </FormField>
-    </FormSection>
-  )
-}
+      {/* Amounts */}
+      <section>
+        <h3 className="text-sm font-semibold text-gray-900 mb-4">Amounts</h3>
+        <div className="grid grid-cols-2 gap-4">
+          <FormField label="Discount" error={errors.discount?.message}>
+            <input
+              {...register('discount')}
+              className="w-full px-3 py-2 border rounded-lg text-sm"
+            />
+          </FormField>
+          <FormField label="Stamp Duty" error={errors.stampDutyPolicyCost?.message}>
+            <input
+              {...register('stampDutyPolicyCost')}
+              className="w-full px-3 py-2 border rounded-lg text-sm"
+            />
+          </FormField>
+        </div>
+      </section>
 
-// ─── 4. Bank Information ─────────────────────────────────────────
-export function BankInfoSection({ form }: SectionProps) {
-  const { register } = form
+      {/* Payment & Bank */}
+      <section>
+        <h3 className="text-sm font-semibold text-gray-900 mb-4">Payment & Bank</h3>
+        <div className="grid grid-cols-2 gap-4">
+          <FormField label="Bank ID" error={errors.bankId?.message}>
+            <input
+              {...register('bankId')}
+              className="w-full px-3 py-2 border rounded-lg text-sm"
+            />
+          </FormField>
+          <FormField label="Payment Detail" error={errors.paymentDetail?.message}>
+            <input
+              {...register('paymentDetail')}
+              className="w-full px-3 py-2 border rounded-lg text-sm"
+            />
+          </FormField>
+        </div>
+      </section>
 
-  return (
-    <FormSection title="Bank Information" description="Payment destination for this invoice" columns={2}>
-      <FormField label="Bank Name" required className="col-span-2">
-        <Input placeholder="e.g. Bank Mandiri" {...register('bankInfo.bankName')} />
-      </FormField>
-      <FormField label="Account Number" required>
-        <Input placeholder="e.g. 1234-5678-9012" {...register('bankInfo.accountNumber')} />
-      </FormField>
-      <FormField label="Account Name" required>
-        <Input placeholder="e.g. PT Pandi Proteksi Marine Indonesia" {...register('bankInfo.accountName')} />
-      </FormField>
-      <FormField label="Bank Branch">
-        <Input placeholder="e.g. Jakarta Pusat — Thamrin Branch" {...register('bankInfo.bankBranch')} />
-      </FormField>
-      <FormField label="SWIFT Code" hint="For international transfers">
-        <Input placeholder="e.g. BMRIIDJA" {...register('bankInfo.swiftCode')} />
-      </FormField>
-    </FormSection>
-  )
-}
-
-// ─── 5. Notes ────────────────────────────────────────────────────
-export function InvoiceNotesSection({ form }: SectionProps) {
-  const { register } = form
-  return (
-    <FormSection title="Internal Notes" description="For internal use only — not included in issued invoice">
-      <FormField label="Notes">
-        <Textarea
-          rows={3}
-          placeholder="Internal remarks, payment instructions, follow-up notes..."
-          {...register('internalNotes')}
-        />
-      </FormField>
-    </FormSection>
+      {/* Signer & Notes */}
+      <section>
+        <h3 className="text-sm font-semibold text-gray-900 mb-4">Signer & Notes</h3>
+        <div className="grid grid-cols-2 gap-4">
+          <FormField label="Signer Name" error={errors.signerName?.message}>
+            <input
+              {...register('signerName')}
+              className="w-full px-3 py-2 border rounded-lg text-sm"
+            />
+          </FormField>
+          <FormField label="Signer Title" error={errors.signerTitle?.message}>
+            <input
+              {...register('signerTitle')}
+              className="w-full px-3 py-2 border rounded-lg text-sm"
+            />
+          </FormField>
+        </div>
+        <div className="mt-4">
+          <label className="block text-xs font-medium text-gray-700 mb-1">Notes</label>
+          <textarea
+            {...register('notes')}
+            rows={3}
+            className="w-full px-3 py-2 border rounded-lg text-sm"
+          />
+        </div>
+      </section>
+    </div>
   )
 }

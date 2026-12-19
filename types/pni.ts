@@ -213,6 +213,12 @@ export interface PniOrganizationRole {
   deletedAt:      string | null
 }
 
+// Backend enums (prisma PniPremiumType / PniCoverType / PniVesselScope / VoyageType) — pni.validation.ts
+export type PniPremiumType = 'MUTUAL' | 'FIX'
+export type PniCoverType   = 'FULL' | 'LIMITED'
+export type PniVesselScope = 'SINGLE' | 'FLEET'
+export type PniVoyageType  = 'UNDER_VOYAGE' | 'SINGLE_VOYAGE'
+
 /** GET/POST/PATCH /pni/quotations/:quotationId — the full P&I detail. */
 export interface PniQuotationDetail {
   id:                   string
@@ -220,6 +226,13 @@ export interface PniQuotationDetail {
   club:                 PniClub
   qsTemplate:           PniQuotationTemplateRef | null
   referenceNumber:      string | null
+  /** Our Reference = referenceDate + referenceNumber (typed by hand). Optional: absent on responses/fixtures that predate it. */
+  referenceDate?:       string | null
+  vesselScope?:         PniVesselScope | null
+  /** Only meaningful for FLEET. */
+  declaredVesselCount?: number | null
+  coverType?:           PniCoverType | null
+  premiumType?:         PniPremiumType | null
   validityDays:         number | null
   assuredDomicile:      string | null
   broker:               string | null
@@ -276,6 +289,8 @@ export interface PniTemplate {
   templateVersion: string | null
   templateDomain:  'PNI' | 'HULL_MACHINERY' | 'CARGO' | null
   clubId:          string | null
+  /** null = generic template that fits both covers. */
+  coverType?:      PniCoverType | null
   content:         unknown
   createdAt:       string
   updatedAt:       string
@@ -309,11 +324,19 @@ export interface PniQuotationFieldsInput {
   deductible?:      number
   brokerage?:       number
   templateVersion?: string
+  /** null clears (PATCH). Accepted by the P&I endpoints inside `quotation`. */
+  voyageType?:      PniVoyageType | null
 }
 
 export interface CreatePniFieldsInput {
   clubCode:              PniClubCode
   referenceNumber?:      string
+  referenceDate?:        string | null
+  vesselScope?:          PniVesselScope | null
+  /** Only allowed when vesselScope is FLEET (backend answers 400 otherwise). */
+  declaredVesselCount?:  number | null
+  coverType?:            PniCoverType | null
+  premiumType?:          PniPremiumType | null
   validityDays?:         number
   assuredDomicile?:      string
   broker?:               string

@@ -6,11 +6,17 @@ import { getDemoDataset } from '../registry'
 
 export * from '../../api/outgoingPayment'
 
-export const fetchOutgoingPaymentList: typeof real.fetchOutgoingPaymentList = async (filters = {}) =>
-  demoList(getDemoDataset().outgoing, filters, {
-    searchFields: ['docNumber', 'invoiceNumber', 'insuredName', 'insuranceCompanyName'],
-    filters:      { status: 'status', insuranceCompanyId: 'insuranceCompanyId' },
+export const fetchOutgoingPaymentList: typeof real.fetchOutgoingPaymentList = async (policyId) =>
+  demoList(getDemoDataset().outgoing, { policyId }, {
+    searchFields: ['docNumber', 'insurer'],
+    filters:      {},
   }) as unknown as Awaited<ReturnType<typeof real.fetchOutgoingPaymentList>>
 
-export const fetchOutgoingPaymentDetail: typeof real.fetchOutgoingPaymentDetail = async (id) =>
-  demoFind(getDemoDataset().outgoing, id, 'Outgoing payment')
+export const fetchOutgoingPaymentDetail: typeof real.fetchOutgoingPaymentDetail = async (policyId, paymentId) => {
+  const list = await fetchOutgoingPaymentList(policyId)
+  const payment = list.participants
+    .flatMap(p => p.outgoingPayment ? [p.outgoingPayment] : [])
+    .find(p => p.id === paymentId)
+  if (!payment) throw new Error('Outgoing payment not found')
+  return payment
+}

@@ -24,21 +24,19 @@ import type { Division } from '@/types/workflow'
 import type {
   PolicyDocument, PolicyHistoryEvent, PolicyParticipant, PolicyStatus,
 } from '@/types/policy'
-import type { RfiDocument, RfiHistoryEvent, RfiStatus } from '@/types/rfi'
+import type { RfiDetail, RfiStatus } from '@/types/rfi'
 import type {
   VoucherActivity, VoucherDocument, VoucherListItem, VoucherPaymentType, VoucherStatus,
 } from '@/types/voucher'
 import type {
-  InvoiceActivity, InvoiceDocument, InvoiceListItem, InvoicePaymentStatus, InvoiceStatus,
+  InvoiceActivity, InvoiceDocument, InvoiceListItem, InvoiceStatus, InvoiceCurrency,
 } from '@/types/invoice'
 import type {
   PaymentActivity, PaymentDocument, PaymentInstallment, PaymentListItem, PaymentStatus,
   PaymentVerificationStatus,
 } from '@/types/payment'
-import type { OutgoingPaymentDocument, OutgoingPaymentStatus } from '@/types/outgoingPayment'
+
 import type { ShipmentDocument, ShipmentListItem } from '@/types/shipment'
-import type { BackendRfiChecklist } from '@/types/backend/rfi'
-import { mapChecklist } from '@/lib/adapters/rfi'
 
 const DAY = 86_400_000
 
@@ -82,7 +80,7 @@ interface Deal {
     pay: string; paid: number; paidAgo?: number; verified: boolean; flagged?: boolean
     installments?: DealInstallment[]
   }
-  ap?:  { no: string; insurer: number; amount: number; status: OutgoingPaymentStatus; ago: number; ref: string }[]
+  ap?:  { no: string; insurer: number; amount: number; status: string; ago: number; ref: string }[]
   shp?: { no: string; courier: string; tracking: string; ago: number }
 }
 
@@ -93,7 +91,7 @@ const DEALS: Deal[] = [
     client: 'PT Samudera Bahari Nusantara', division: 'HM', insuranceType: 'Hull & Machinery',
     vessel: 'MV Samudera Kencana', qs: 'QS-2026-0136',
     pol: { no: 'POL-2026-0118', status: 'PLACEMENT_COMPLETED', created: 6, completed: 1.2, leader: [0, 50], members: [[1, 30], [2, 20]] },
-    rfi: { no: 'RFI-2026-0094', status: 'WAITING_FINANCE', created: 1, submitted: 0.09, checklist: [true, true, true, false, true],
+    rfi: { no: 'RFI-2026-0094', status: 'RFI_SUBMITTED', created: 1, submitted: 0.09, checklist: [true, true, true, false, true],
            files: ['Policy Insurance MV Samudera Kencana.pdf', 'Signed Quotation Slip QS-2026-0136.pdf'] },
   },
   { // 2 — placement in progress (leader only so far)
@@ -105,7 +103,7 @@ const DEALS: Deal[] = [
     client: 'PT Karya Bahtera Mandiri', division: 'HM', insuranceType: 'Hull & Machinery',
     vessel: 'MV Karya Bahtera 7', qs: 'QS-2026-0071',
     pol: { no: 'POL-2026-0087', status: 'PLACEMENT_COMPLETED', created: 72, completed: 67, leader: [0, 55], members: [[3, 45]] },
-    rfi: { no: 'RFI-2026-0062', status: 'PROCESSED', created: 62, submitted: 61, checklist: CHECKLIST_ALL,
+    rfi: { no: 'RFI-2026-0062', status: 'READY_FOR_INVOICE', created: 62, submitted: 61, checklist: CHECKLIST_ALL,
            files: ['Policy Insurance MV Karya Bahtera 7.pdf', 'Signed Quotation Slip QS-2026-0071.pdf'] },
     vch: { no: 'VCH-2026-0054', status: 'CLOSED', ago: 57, amount: 512_400_000, type: 'BANK_TRANSFER', bank: 'Bank Mandiri' },
     inv: { no: 'INV-2026-0388', issued: 52, due: -12, amount: 512_400_000, terms: 40, pay: 'PAY-2026-0212', paid: 0, verified: false },
@@ -114,7 +112,7 @@ const DEALS: Deal[] = [
     client: 'PT Nusa Tenggara Maritim', division: 'PI', insuranceType: 'Protection & Indemnity',
     vessel: 'KM Nusa Dharma', qs: 'QS-2026-0066',
     pol: { no: 'POL-2026-0083', status: 'PLACEMENT_COMPLETED', created: 80, completed: 75, leader: [2, 60], members: [[0, 40]] },
-    rfi: { no: 'RFI-2026-0058', status: 'PROCESSED', created: 68, submitted: 67, checklist: CHECKLIST_ALL,
+    rfi: { no: 'RFI-2026-0058', status: 'READY_FOR_INVOICE', created: 68, submitted: 67, checklist: CHECKLIST_ALL,
            files: ['Policy Insurance KM Nusa Dharma.pdf', 'Signed Renewal 2026.pdf', 'Attachment Checklist.pdf'] },
     vch: { no: 'VCH-2026-0051', status: 'CLOSED', ago: 63, amount: 398_000_000, type: 'RTGS', bank: 'Bank Negara Indonesia' },
     inv: { no: 'INV-2026-0371', issued: 58, due: -8, amount: 398_000_000, terms: 50, pay: 'PAY-2026-0198', paid: 99_500_000, paidAgo: 31, verified: true,
@@ -129,7 +127,7 @@ const DEALS: Deal[] = [
     client: 'PT Armada Lintas Pulau', division: 'CARGO', insuranceType: 'Marine Cargo',
     vessel: 'KM Armada Express', qs: 'QS-2026-0089',
     pol: { no: 'POL-2026-0090', status: 'PLACEMENT_COMPLETED', created: 62, completed: 59, leader: [3, 70], members: [[1, 30]] },
-    rfi: { no: 'RFI-2026-0068', status: 'PROCESSED', created: 54, submitted: 53, checklist: CHECKLIST_ALL,
+    rfi: { no: 'RFI-2026-0068', status: 'READY_FOR_INVOICE', created: 54, submitted: 53, checklist: CHECKLIST_ALL,
            files: ['Open Cargo Policy 2026.pdf', 'Signed Quotation Slip QS-2026-0089.pdf'] },
     vch: { no: 'VCH-2026-0060', status: 'CLOSED', ago: 49, amount: 252_000_000, type: 'BANK_TRANSFER', bank: 'Bank Central Asia' },
     inv: { no: 'INV-2026-0402', issued: 44, due: -3, amount: 252_000_000, terms: 41, pay: 'PAY-2026-0225', paid: 0, verified: false },
@@ -138,7 +136,7 @@ const DEALS: Deal[] = [
     client: 'PT Bahtera Lintas Samudra', division: 'PI', insuranceType: 'Protection & Indemnity',
     vessel: 'MT Bahtera Mulia', qs: 'QS-2026-0097',
     pol: { no: 'POL-2026-0092', status: 'PLACEMENT_COMPLETED', created: 54, completed: 51, leader: [1, 60], members: [[2, 40]] },
-    rfi: { no: 'RFI-2026-0074', status: 'PROCESSED', created: 46, submitted: 45, checklist: CHECKLIST_ALL,
+    rfi: { no: 'RFI-2026-0074', status: 'READY_FOR_INVOICE', created: 46, submitted: 45, checklist: CHECKLIST_ALL,
            files: ['Policy Insurance MT Bahtera Mulia.pdf', 'Signed Quotation Slip QS-2026-0097.pdf'] },
     vch: { no: 'VCH-2026-0066', status: 'CLOSED', ago: 41, amount: 218_000_000, type: 'SWIFT', bank: 'Bank Negara Indonesia' },
     inv: { no: 'INV-2026-0414', issued: 36, due: 6, amount: 218_000_000, terms: 42, pay: 'PAY-2026-0233', paid: 218_000_000, paidAgo: 1, verified: false },
@@ -147,7 +145,7 @@ const DEALS: Deal[] = [
     client: 'PT Mutiara Segara Pelayaran', division: 'PI', insuranceType: 'Protection & Indemnity',
     vessel: 'MV Mutiara Timur', qs: 'QS-2026-0099',
     pol: { no: 'POL-2026-0095', status: 'PLACEMENT_COMPLETED', created: 51, completed: 48, leader: [0, 50], members: [[3, 50]] },
-    rfi: { no: 'RFI-2026-0077', status: 'PROCESSED', created: 43, submitted: 42, checklist: CHECKLIST_ALL,
+    rfi: { no: 'RFI-2026-0077', status: 'READY_FOR_INVOICE', created: 43, submitted: 42, checklist: CHECKLIST_ALL,
            files: ['Policy Insurance MV Mutiara Timur.pdf', 'Signed Quotation Slip QS-2026-0099.pdf'] },
     vch: { no: 'VCH-2026-0069', status: 'CLOSED', ago: 38, amount: 287_000_000, type: 'RTGS', bank: 'Bank Central Asia' },
     inv: { no: 'INV-2026-0419', issued: 33, due: 5, amount: 287_000_000, terms: 38, pay: 'PAY-2026-0238', paid: 100_000_000, paidAgo: 2, verified: false },
@@ -156,7 +154,7 @@ const DEALS: Deal[] = [
     client: 'PT Samudera Bahari Nusantara', division: 'HM', insuranceType: 'Hull & Machinery',
     vessel: 'MV Samudera Persada', qs: 'QS-2026-0105',
     pol: { no: 'POL-2026-0098', status: 'PLACEMENT_COMPLETED', created: 48, completed: 45, leader: [0, 60], members: [[1, 25], [2, 15]] },
-    rfi: { no: 'RFI-2026-0081', status: 'PROCESSED', created: 40, submitted: 39, checklist: CHECKLIST_ALL,
+    rfi: { no: 'RFI-2026-0081', status: 'READY_FOR_INVOICE', created: 40, submitted: 39, checklist: CHECKLIST_ALL,
            files: ['Policy Insurance MV Samudera Persada.pdf', 'Signed Quotation Slip QS-2026-0105.pdf'] },
     vch: { no: 'VCH-2026-0072', status: 'CLOSED', ago: 35, amount: 421_400_000, type: 'BANK_TRANSFER', bank: 'Bank Mandiri' },
     inv: { no: 'INV-2026-0425', issued: 30, due: 3, amount: 421_400_000, terms: 33, pay: 'PAY-2026-0244', paid: 400_000_000, paidAgo: 3, verified: false, flagged: true },
@@ -165,7 +163,7 @@ const DEALS: Deal[] = [
     client: 'PT Tirta Kencana Logistik', division: 'CARGO', insuranceType: 'Marine Cargo',
     vessel: 'KM Tirta Kencana', qs: 'QS-2026-0111',
     pol: { no: 'POL-2026-0102', status: 'READY_FOR_RFI', created: 45, completed: 42, leader: [3, 60], members: [[0, 40]] },
-    rfi: { no: 'RFI-2026-0085', status: 'PROCESSED', created: 37, submitted: 36, checklist: CHECKLIST_ALL,
+    rfi: { no: 'RFI-2026-0085', status: 'READY_FOR_INVOICE', created: 37, submitted: 36, checklist: CHECKLIST_ALL,
            files: ['Open Cargo Policy 2026.pdf', 'Signed Quotation Slip QS-2026-0111.pdf'] },
     vch: { no: 'VCH-2026-0076', status: 'CLOSED', ago: 32, amount: 612_500_000, type: 'BANK_TRANSFER', bank: 'Bank Rakyat Indonesia' },
     inv: { no: 'INV-2026-0431', issued: 27, due: 2, amount: 612_500_000, terms: 29, pay: 'PAY-2026-0251', paid: 0, verified: false },
@@ -174,7 +172,7 @@ const DEALS: Deal[] = [
     client: 'PT Mutiara Segara Pelayaran', division: 'PI', insuranceType: 'Protection & Indemnity',
     vessel: 'MV Mutiara Segara', qs: 'QS-2026-0048',
     pol: { no: 'POL-2026-0076', status: 'PLACEMENT_COMPLETED', created: 98, completed: 95, leader: [1, 60], members: [[2, 40]] },
-    rfi: { no: 'RFI-2026-0046', status: 'PROCESSED', created: 90, submitted: 89, checklist: CHECKLIST_ALL,
+    rfi: { no: 'RFI-2026-0046', status: 'READY_FOR_INVOICE', created: 90, submitted: 89, checklist: CHECKLIST_ALL,
            files: ['Policy Insurance MV Mutiara Segara.pdf', 'Signed Quotation Slip QS-2026-0048.pdf'] },
     vch: { no: 'VCH-2026-0041', status: 'CLOSED', ago: 85, amount: 345_000_000, type: 'BANK_TRANSFER', bank: 'Bank Central Asia' },
     inv: { no: 'INV-2026-0358', issued: 80, due: -50, amount: 345_000_000, terms: 30, pay: 'PAY-2026-0194', paid: 345_000_000, paidAgo: 52, verified: true },
@@ -188,7 +186,7 @@ const DEALS: Deal[] = [
     client: 'PT Tirta Kencana Logistik', division: 'CARGO', insuranceType: 'Marine Cargo',
     vessel: 'KM Tirta Bahari', qs: 'QS-2026-0033',
     pol: { no: 'POL-2026-0064', status: 'PLACEMENT_COMPLETED', created: 118, completed: 115, leader: [0, 70], members: [[3, 30]] },
-    rfi: { no: 'RFI-2026-0038', status: 'PROCESSED', created: 110, submitted: 109, checklist: CHECKLIST_ALL,
+    rfi: { no: 'RFI-2026-0038', status: 'READY_FOR_INVOICE', created: 110, submitted: 109, checklist: CHECKLIST_ALL,
            files: ['Open Cargo Policy 2025.pdf', 'Signed Renewal 2026.pdf'] },
     vch: { no: 'VCH-2026-0033', status: 'CLOSED', ago: 105, amount: 428_000_000, type: 'RTGS', bank: 'Bank Mandiri' },
     inv: { no: 'INV-2026-0344', issued: 100, due: -70, amount: 428_000_000, terms: 30, pay: 'PAY-2026-0187', paid: 428_000_000, paidAgo: 72, verified: true },
@@ -202,7 +200,7 @@ const DEALS: Deal[] = [
     client: 'PT Nusa Tenggara Maritim', division: 'HM', insuranceType: 'Hull & Machinery',
     vessel: 'KM Nusa Bakti', qs: 'QS-2026-0021',
     pol: { no: 'POL-2026-0058', status: 'PLACEMENT_COMPLETED', created: 138, completed: 135, leader: [2, 50], members: [[1, 30], [3, 20]] },
-    rfi: { no: 'RFI-2026-0031', status: 'PROCESSED', created: 130, submitted: 129, checklist: CHECKLIST_ALL,
+    rfi: { no: 'RFI-2026-0031', status: 'READY_FOR_INVOICE', created: 130, submitted: 129, checklist: CHECKLIST_ALL,
            files: ['Policy Insurance KM Nusa Bakti.pdf', 'Signed Quotation Slip QS-2026-0021.pdf'] },
     vch: { no: 'VCH-2026-0027', status: 'CLOSED', ago: 125, amount: 560_000_000, type: 'BANK_TRANSFER', bank: 'Bank Negara Indonesia' },
     inv: { no: 'INV-2026-0331', issued: 120, due: -90, amount: 560_000_000, terms: 30, pay: 'PAY-2026-0176', paid: 560_000_000, paidAgo: 93, verified: true },
@@ -216,7 +214,7 @@ const DEALS: Deal[] = [
     client: 'PT Armada Lintas Pulau', division: 'HM', insuranceType: 'Hull & Machinery',
     vessel: 'MV Armada Jaya', qs: 'QS-2026-0124',
     pol: { no: 'POL-2026-0110', status: 'PLACEMENT_COMPLETED', created: 20, completed: 16, leader: [0, 60], members: [[2, 40]] },
-    rfi: { no: 'RFI-2026-0089', status: 'PROCESSED', created: 14, submitted: 13, checklist: CHECKLIST_ALL,
+    rfi: { no: 'RFI-2026-0089', status: 'READY_FOR_INVOICE', created: 14, submitted: 13, checklist: CHECKLIST_ALL,
            files: ['Policy Insurance MV Armada Jaya.pdf', 'Signed Quotation Slip QS-2026-0124.pdf'] },
     vch: { no: 'VCH-2026-0079', status: 'PENDING', ago: 1, amount: 330_000_000, type: 'BANK_TRANSFER', bank: 'Bank Rakyat Indonesia' },
   },
@@ -238,15 +236,14 @@ const DEALS: Deal[] = [
 export interface DemoDataset {
   policies:      PolicyDocument[]
   policyHistory: Record<string, PolicyHistoryEvent[]>
-  rfis:          RfiDocument[]
-  rfiHistory:    Record<string, RfiHistoryEvent[]>
+  rfis:          RfiDetail[]
   vouchers:      VoucherDocument[]
   voucherList:   VoucherListItem[]
   invoices:      InvoiceDocument[]
   invoiceList:   InvoiceListItem[]
   payments:      PaymentDocument[]
   paymentList:   PaymentListItem[]
-  outgoing:      OutgoingPaymentDocument[]
+  outgoing:      { id: string; docNumber: string; status: string; insurer: string; amount: string; createdAt: string }[]
   shipments:     ShipmentDocument[]
   shipmentList:  ShipmentListItem[]
 }
@@ -256,7 +253,7 @@ export function getDemoDataset(now: Date = new Date()): DemoDataset {
   const iso = (agoDays: number) => new Date(t - agoDays * DAY).toISOString()
 
   const ds: DemoDataset = {
-    policies: [], policyHistory: {}, rfis: [], rfiHistory: {}, vouchers: [], voucherList: [],
+    policies: [], policyHistory: {}, rfis: [], vouchers: [], voucherList: [],
     invoices: [], invoiceList: [], payments: [], paymentList: [], outgoing: [], shipments: [], shipmentList: [],
   }
 
@@ -305,32 +302,29 @@ export function getDemoDataset(now: Date = new Date()): DemoDataset {
     // ── RFI ───────────────────────────────────────────────────
     if (d.rfi) {
       const [a, b, c, e, f] = d.rfi.checklist
-      const checklist: BackendRfiChecklist = {
-        policyInsurance: a, signedQuotation: b, signedRenewal: c, cnDn: e, attachmentChecklist: f,
-      }
       ds.rfis.push({
-        id: d.rfi.no, policyId: d.pol.no, policyNumber: d.pol.no, quotationNumber: d.qs, insured: d.client,
-        status: d.rfi.status, requestedBy: teknik, submittedAt: d.rfi.submitted !== undefined ? iso(d.rfi.submitted) : undefined,
+        id: d.rfi.no, requestNumber: d.rfi.no, policyId: d.pol.no,
+        policyNumber: d.pol.no, quotationNumber: d.qs, clientName: d.client, insuranceType: d.insuranceType,
+        status: d.rfi.status,
+        notes: null, submittedAt: d.rfi.submitted !== undefined ? iso(d.rfi.submitted) : null,
         createdAt: iso(d.rfi.created), updatedAt: iso(d.rfi.submitted ?? d.rfi.created),
-        leader, members, totalShare,
-        checklist: mapChecklist(checklist),
-        attachments: d.rfi.files.map((fileName, k) => ({
-          id: `${d.rfi!.no}-A${k + 1}`, fileName, fileUrl: '#', uploadedBy: teknik, uploadedAt: iso(d.rfi!.created - 0.1 * (k + 1)),
+        documents: d.rfi.files.map((fileName, k) => ({
+          id: `${d.rfi!.no}-D${k + 1}`, documentType: 'OTHER' as const, fileName,
+          url: '#', mimeType: 'application/pdf', fileSize: 0,
+          uploadedById: teknik, createdAt: iso(d.rfi!.created), updatedAt: iso(d.rfi!.created),
         })),
+        reviews: d.rfi.status === 'READY_FOR_INVOICE' ? [{
+          id: `${d.rfi.no}-R1`, action: 'APPROVED' as const, notes: 'Approved by Finance',
+          createdAt: iso((d.rfi.submitted ?? d.rfi.created) - 0.5),
+        }] : [],
+        checklist: [
+          { documentType: 'POLICY_DOCUMENT', required: true, uploaded: a },
+          { documentType: 'SIGNED_QS', required: true, uploaded: b },
+          { documentType: 'RENEWAL_ATTACHMENT', required: false, uploaded: c },
+          { documentType: 'CN_DN', required: false, uploaded: e },
+          { documentType: 'OTHER', required: false, uploaded: f },
+        ],
       })
-      const h: RfiHistoryEvent[] = [
-        { id: `${d.rfi.no}-h1`, action: 'Create RFI', description: `RFI created for ${d.pol.no}`, performedBy: teknik, createdAt: iso(d.rfi.created) },
-        { id: `${d.rfi.no}-h2`, action: 'Attachment Uploaded', description: d.rfi.files[0], performedBy: teknik, createdAt: iso(d.rfi.created - 0.1) },
-        { id: `${d.rfi.no}-h3`, action: 'Checklist Updated', description: 'Checklist updated', performedBy: teknik, createdAt: iso(d.rfi.created - 0.2) },
-      ]
-      if (d.rfi.submitted !== undefined) h.push({
-        id: `${d.rfi.no}-h4`, action: 'Submit', description: 'Submitted to Finance', performedBy: teknik, createdAt: iso(d.rfi.submitted),
-      })
-      if (d.rfi.status === 'PROCESSED') h.push({
-        id: `${d.rfi.no}-h5`, action: 'Finance Processed', description: 'Processed by Finance', performedBy: finance,
-        createdAt: iso((d.rfi.submitted ?? d.rfi.created) - 0.5),
-      })
-      ds.rfiHistory[d.rfi.no] = h.reverse()
     }
 
     // ── Voucher ───────────────────────────────────────────────
@@ -376,54 +370,20 @@ export function getDemoDataset(now: Date = new Date()): DemoDataset {
     }
 
     // ── Invoice + Incoming Payment ───────────────────────────
+    // Invoice module is production-integrated — no demo data generated.
+    // Payment demo data below no longer references ds.invoices.
     if (d.inv && d.vch && d.rfi) {
       const inv       = d.inv
       const remaining = inv.amount - inv.paid
-      const invStatus: InvoiceStatus = remaining === 0 ? 'PAID' : inv.paid > 0 ? 'PARTIAL' : 'UNPAID'   // issued invoices awaiting payment are UNPAID
-      const invPay: InvoicePaymentStatus = remaining === 0 ? 'PAID' : inv.paid > 0 ? 'PARTIAL' : 'UNPAID'
+      const invStatus: InvoiceStatus = remaining === 0 ? 'PAID' : inv.paid > 0 ? 'PARTIALLY_PAID' : 'UNPAID'
       const overdue   = remaining > 0 && inv.due < 0
       const payStatus: PaymentStatus = remaining === 0 ? 'PAID' : overdue ? 'OVERDUE' : inv.paid > 0 ? 'PARTIAL' : 'UNPAID'
       const verification: PaymentVerificationStatus = inv.flagged ? 'FLAGGED' : inv.verified ? 'VERIFIED' : 'UNVERIFIED'
       const hasShip   = !!d.shp
 
-      const invActivity: InvoiceActivity[] = [
-        { id: `${inv.no}-a1`, type: 'issued', description: 'Invoice issued', actor: finance, timestamp: iso(inv.issued) },
-        { id: `${inv.no}-a2`, type: 'sent',   description: 'Invoice sent to client', actor: finance, timestamp: iso(inv.issued - 0.1) },
-      ]
-      if (inv.paid > 0 && inv.paidAgo !== undefined) invActivity.push({
-        id: `${inv.no}-a3`, type: remaining === 0 ? 'payment_received' : 'payment_partial',
-        description: remaining === 0 ? 'Payment received in full' : inv.installments ? 'Instalment received' : 'Partial payment received',
-        actor: finance, timestamp: iso(inv.paidAgo), meta: { amount: inv.paid, currency: 'IDR' },
-      })
-      if (overdue) invActivity.push({
-        id: `${inv.no}-a4`, type: 'overdue_flagged', description: 'Flagged as overdue', actor: 'System', timestamp: iso(-inv.due),
-      })
-
-      const invDoc: InvoiceDocument = {
-        id: inv.no, docNumber: inv.no, division: d.division, status: invStatus, paymentStatus: invPay,
-        voucherInvoiceId: d.vch.no, voucherInvoiceNumber: d.vch.no,
-        policyNumber: d.pol.no, premium: inv.amount,
-        insuranceCompanyName: leader?.insuranceCompanyName,
-        leaderName: leader?.insuranceCompanyName, memberNames: members.map((m) => m.insuranceCompanyName ?? ''),
-        insuredName: d.client, vesselName: d.vessel,
-        billingAddress: 'Jakarta, Indonesia', billingContact: 'Finance Department',
-        currency: 'IDR', subtotal: inv.amount, totalAmount: inv.amount, paidAmount: inv.paid, remainingAmount: remaining,
-        issueDate: iso(inv.issued), dueDate: iso(-inv.due), sentDate: iso(inv.issued - 0.1),
-        paidDate: remaining === 0 && inv.paidAgo !== undefined ? iso(inv.paidAgo) : undefined,
-        paymentTerms: `Net ${inv.terms} days`,
-        bankInfo: { bankName: 'Bank Mandiri', accountNumber: '1230099887766', accountName: 'PT Pandi Proteksi Marine Indonesia', bankBranch: 'Jakarta Kuningan' },
-        internalNotes: `${d.insuranceType} — ${d.vessel} (${d.qs})`,
-        attachments: [],
-        createdBy: finance, createdAt: iso(inv.issued), updatedBy: finance, updatedAt: iso(inv.paidAgo ?? inv.issued),
-        activity: invActivity.reverse(),
-      }
-      ds.invoices.push(invDoc)
-      ds.invoiceList.push({
-        id: invDoc.id, docNumber: invDoc.docNumber, division: invDoc.division, voucherInvoiceNumber: invDoc.voucherInvoiceNumber,
-        insuredName: invDoc.insuredName, vesselName: invDoc.vesselName, currency: invDoc.currency,
-        totalAmount: invDoc.totalAmount, paidAmount: invDoc.paidAmount, remainingAmount: invDoc.remainingAmount,
-        dueDate: invDoc.dueDate, status: invDoc.status, paymentStatus: invDoc.paymentStatus, createdAt: invDoc.createdAt,
-      })
+      // Invoice document creation skipped — production integration only
+      // ds.invoices.push(invDoc)
+      // ds.invoiceList.push({...})
 
       // Incoming payment
       let installments: PaymentInstallment[] | undefined
@@ -483,24 +443,26 @@ export function getDemoDataset(now: Date = new Date()): DemoDataset {
 
       // Outgoing payments (to insurers)
       d.ap?.forEach((ap) => ds.outgoing.push({
-        id: ap.no, docNumber: ap.no, invoiceId: inv.no, invoiceNumber: inv.no, insuredName: d.client,
-        insuranceCompanyId: DEMO_INSURERS[ap.insurer].id, insuranceCompanyName: DEMO_INSURERS[ap.insurer].name,
-        paymentDate: iso(ap.ago), amount: ap.amount, bankReference: ap.ref, status: ap.status,
-        createdAt: iso(ap.ago), createdBy: finance, updatedAt: iso(ap.ago),
+        id: ap.no, docNumber: ap.no, 
+        insurer: DEMO_INSURERS[ap.insurer].name,
+        status: ap.status,
+        amount: ap.amount.toString(),
+        createdAt: iso(ap.ago),
       }))
 
       // Shipment
       if (d.shp) {
         const sh: ShipmentDocument = {
-          id: d.shp.no, docNumber: d.shp.no, invoiceId: inv.no, invoiceNumber: inv.no, paymentId: inv.pay,
-          courier: d.shp.courier, trackingNumber: d.shp.tracking, shippingDate: iso(d.shp.ago),
-          division: d.division, createdAt: iso(d.shp.ago), updatedAt: iso(d.shp.ago),
+          id: d.shp.no, docNumber: d.shp.no, invoiceId: inv.no, invoiceNumber: inv.no,
+          courier: d.shp.courier, trackingNumber: d.shp.tracking, shipmentDate: iso(d.shp.ago),
+          status: 'COMPLETED', documents: [],
+          createdAt: iso(d.shp.ago), updatedAt: iso(d.shp.ago),
         }
         ds.shipments.push(sh)
         ds.shipmentList.push({
           id: sh.id, docNumber: sh.docNumber, invoiceId: sh.invoiceId, invoiceNumber: sh.invoiceNumber,
-          paymentId: sh.paymentId, courier: sh.courier, trackingNumber: sh.trackingNumber,
-          shippingDate: sh.shippingDate, createdAt: sh.createdAt,
+          courier: sh.courier, trackingNumber: sh.trackingNumber,
+          shipmentDate: sh.shipmentDate, status: sh.status, createdAt: sh.createdAt,
         })
       }
     }

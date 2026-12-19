@@ -12,7 +12,7 @@ import { fetchPolicyDetail } from '@/lib/api/policy'
 import { Button } from '@/components/ui/Button'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { FormField, FormSection } from '@/components/form/FormField'
-import { Input } from '@/components/ui/Input'
+import { Input, Textarea } from '@/components/ui/Input'
 import { useToast } from '@/context/ToastContext'
 import { ROUTES } from '@/config/routes'
 
@@ -24,8 +24,6 @@ export function RfiCreateClient() {
 
   const policyIdFromUrl = searchParams.get('policyId') ?? ''
 
-  // Pre-fill from a completed Policy Placement, same pattern as
-  // Policy's own create-from-QS pre-fill in Phase 3.
   const { data: policy } = useQuery({
     queryKey: ['policy-detail', policyIdFromUrl],
     queryFn:  () => fetchPolicyDetail(policyIdFromUrl),
@@ -34,20 +32,16 @@ export function RfiCreateClient() {
 
   const form = useForm<CreateRfiFormData>({
     resolver: zodResolver(createRfiSchema),
-    defaultValues: { policyId: policyIdFromUrl },
+    defaultValues: { notes: '' },
   })
 
-  const { register, handleSubmit, formState: { errors }, setValue } = form
-
-  useEffect(() => {
-    if (policyIdFromUrl) setValue('policyId', policyIdFromUrl, { shouldValidate: true })
-  }, [policyIdFromUrl, setValue])
+  const { register, handleSubmit, formState: { errors } } = form
 
   const createMutation = useMutation({
-    mutationFn: (data: CreateRfiFormData) => createRfi(data),
+    mutationFn: (data: CreateRfiFormData) => createRfi(policyIdFromUrl, data),
     onSuccess: ({ id }) => {
       queryClient.invalidateQueries({ queryKey: ['rfi-list'] })
-      success('RFI Created', 'The request has been created as a draft. Complete the checklist before submitting.')
+      success('RFI Created', 'The request has been created as a draft. Upload required documents before submitting.')
       router.push(ROUTES.rfi.detail(id))
     },
     onError: () => {
@@ -97,14 +91,21 @@ export function RfiCreateClient() {
 
         <form onSubmit={handleSubmit(onSubmit)} noValidate>
           <FormSection title="Request Details" columns={2}>
-            <FormField label="Policy" required className="col-span-2" error={errors.policyId?.message}>
+            <FormField label="Policy" required className="col-span-2">
               <Input
                 value={policy?.policyNumber ?? policyIdFromUrl ?? ''}
                 readOnly
                 disabled
                 className="bg-[#f7f9fb] cursor-not-allowed"
               />
-              <input type="hidden" {...register('policyId')} />
+            </FormField>
+
+            <FormField label="Notes" className="col-span-2" error={errors.notes?.message}>
+              <Textarea
+                {...register('notes')}
+                placeholder="Optional notes about this request"
+                rows={3}
+              />
             </FormField>
           </FormSection>
 
@@ -122,7 +123,7 @@ export function RfiCreateClient() {
         <Button
           variant="primary" size="sm" icon={<Save size={13} />}
           loading={createMutation.isPending}
-          disabled={policyNotReady}
+          disabled={policyNotReady || !policyIdFromUrl}
           onClick={handleSubmit(onSubmit)}
         >
           Create RFI

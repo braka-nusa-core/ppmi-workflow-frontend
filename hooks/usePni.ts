@@ -17,6 +17,7 @@ import type {
   PniQuotationDetail,
   CreatePniQuotationPayload,
   UpdatePniQuotationPayload,
+  PniCoverType,
 } from '@/types/pni'
 
 // ─── Centralized query keys ──────────────────────────────────────
@@ -26,7 +27,8 @@ export const pniKeys = {
   details:   () => [...pniKeys.all, 'detail'] as const,
   detail:    (quotationId: string) => [...pniKeys.details(), quotationId] as const,
   clubs:     ['pni', 'clubs'] as const,
-  template:  (clubCode: string) => ['pni', 'clubs', clubCode, 'template'] as const,
+  template:  (clubCode: string, coverType?: PniCoverType) =>
+    (coverType ? ['pni', 'clubs', clubCode, 'template', coverType] : ['pni', 'clubs', clubCode, 'template']) as readonly string[],
 }
 
 // ─── Reference data ─────────────────────────────────────────────
@@ -39,11 +41,11 @@ export function usePniClubs() {
   })
 }
 
-/** Used once a club is chosen, to load its standing template. */
-export function usePniClubTemplate(clubCode: string | undefined) {
+/** Used once a club is chosen, to load its standing template. With `coverType` it follows the selected P&I cover (refetches when it changes). */
+export function usePniClubTemplate(clubCode: string | undefined, coverType?: PniCoverType) {
   return useQuery({
-    queryKey: pniKeys.template(clubCode ?? ''),
-    queryFn:  () => api.fetchPniClubTemplate(clubCode as string),
+    queryKey: pniKeys.template(clubCode ?? '', coverType),
+    queryFn:  () => api.fetchPniClubTemplate(clubCode as string, coverType),
     enabled:  Boolean(clubCode),
   })
 }

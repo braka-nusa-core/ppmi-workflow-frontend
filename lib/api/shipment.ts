@@ -1,94 +1,99 @@
 import { get, post, patch, del } from '@/lib/api/client'
+import { unwrap, type WireEnvelope } from '@/lib/api/envelope'
 import type { PaginatedResponse } from '@/types/api'
 import type {
-  ShipmentDocument,
-  ShipmentListItem,
-  CreateShipmentPayload,
-  UpdateShipmentPayload,
-  ShipmentFilters,
+  ShipmentDocument, ShipmentListItem, CreateShipmentPayload, UpdateShipmentPayload,
+  DeliverShipmentPayload, ShipmentFilters, ShipmentAttachment,
 } from '@/types/shipment'
 import type {
-  BackendShipmentListEnvelope,
-  BackendShipmentDetailEnvelope,
-  BackendShipmentMutationEnvelope,
+  BackendShipmentListData, BackendShipmentDetail, BackendShipmentRow, BackendShipmentDocumentItem,
+  BackendShipmentQueryParams,
 } from '@/types/backend/shipment'
 import {
-  mapShipmentListItem,
-  mapShipmentDetail,
-  mapCreateShipmentPayload,
-  mapUpdateShipmentPayload,
-  mapShipmentQueryParams,
-  mapShipmentListPagination,
+  mapShipmentListItem, mapShipmentDetail, mapShipmentAttachment,
+  mapCreateShipmentPayload, mapUpdateShipmentPayload, mapDeliverPayload,
 } from '@/lib/adapters/shipment'
 
-const BASE = '/shipments'
+/**
+ * Shipment API layer — endpoints and DTOs documented in types/backend/shipment.ts.
+ * Mutations other than create/documents return the bare row (no documents/invoice),
+ * so callers invalidate and refetch the detail.
+ */
 
 // ─── List ─────────────────────────────────────────────────────────
-/**
- * GET /shipments
- * Supports: invoice_id, payment_id, search, page, limit, sort_by, sort_order
- */
+/** GET /shipments — server-side status / invoiceId filter and pagination only (no search, no sort). */
 export async function fetchShipmentList(
-  filters: ShipmentFilters & {
-    page?:     number
-    pageSize?: number
-    sortBy?:   string
-    sortDir?:  'asc' | 'desc'
-  } = {}
+  filters: ShipmentFilters & { page?: number; pageSize?: number } = {}
 ): Promise<PaginatedResponse<ShipmentListItem>> {
-  const params = mapShipmentQueryParams(filters)
-  const envelope = await get<BackendShipmentListEnvelope>(BASE, { params })
-  const items    = envelope.data.items.map(mapShipmentListItem)
-  const pageSize = filters.pageSize ?? 25
-  return mapShipmentListPagination(items, envelope.data.total_pages, envelope.data.current_page, pageSize)
+  const params: BackendShipmentQueryParams = {}
+  if (filters.status)    params.status = filters.status
+  if (filters.invoiceId) params.invoiceId = filters.invoiceId
+  params.page  = String(filters.page ?? 1)
+  params.limit = String(filters.pageSize ?? 25)
+
+  const res = await get<WireEnvelope>('/shipments', { params })
+  const data = unwrap<BackendShipmentListData | undefined>(res)
+  const total = data?.total ?? 0
+  const limit = data?.limit ?? Number(params.limit)
+  return {
+    success: true,
+    data: (data?.items ?? []).map(mapShipmentListItem),
+    pagination: {
+      page:       data?.page ?? Number(params.page),
+      pageSize:   limit,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    },
+  }
 }
 
 // ─── Detail ───────────────────────────────────────────────────────
-/**
- * GET /shipments/:id
- */
+/** GET /shipments/:id */
 export async function fetchShipmentDetail(id: string): Promise<ShipmentDocument> {
-  const envelope = await get<BackendShipmentDetailEnvelope>(`${BASE}/${id}`)
-  return mapShipmentDetail(envelope.data)
+  const res = await get<WireEnvelope>(`/shipments/${id}`)
+  const data = unwrap<BackendShipmentDetail | undefined>(res)
+  if (!data) throw new Error('Empty response from shipments')
+  return mapShipmentDetail(data)
 }
 
 // ─── Create ───────────────────────────────────────────────────────
-/**
- * POST /shipments
- * Required: invoice_id, courier, tracking_number, shipping_date.
- * Optional: payment_id, shipping_proof_id.
- * Creating a shipment has the side effect of setting the linked
- * Invoice's status to SHIPPED (backend behavior, not controlled here).
- *
- * @param payload  Frontend form data (camelCase) — mapped to the
- *                 backend's snake_case contract via mapCreateShipmentPayload,
- *                 same pattern as createQS()/createVoucher()/createPayment().
- */
-export async function createShipment(payload: CreateShipmentPayload): Promise<ShipmentDocument> {
-  const envelope = await post<BackendShipmentMutationEnvelope>(BASE, mapCreateShipmentPayload(payload))
-  return mapShipmentDetail(envelope.data)
+/** POST /invoices/:invoiceId/shipments → created with status SHIPPED */
+export async function createShipment(invoiceId: string, payload: CreateShipmentPayload): Promise<{ id: string }> {
+  const res = await post<WireEnvelope>(`/invoices/${invoiceId}/shipments`, mapCreateShipmentPayload(payload))
+  return { id: unwrap<BackendShipmentRow>(res).id }
 }
 
 // ─── Update ───────────────────────────────────────────────────────
-/**
- * PATCH /shipments/:id  (NOT PUT — confirmed backend route)
- *
- * @param payload  Frontend camelCase fields — mapped to the backend's
- *                 snake_case contract via mapUpdateShipmentPayload, same
- *                 pattern as updateQS()/updateVoucher()/updatePayment().
- */
-export async function updateShipment(
-  id: string,
-  payload: UpdateShipmentPayload
-): Promise<ShipmentDocument> {
-  const envelope = await patch<BackendShipmentMutationEnvelope>(`${BASE}/${id}`, mapUpdateShipmentPayload(payload))
-  return mapShipmentDetail(envelope.data)
+/** PATCH /shipments/:id — rejected by the backend once COMPLETED */
+export async function updateShipment(id: string, payload: UpdateShipmentPayload): Promise<{ id: string }> {
+  const res = await patch<WireEnvelope>(`/shipments/${id}`, mapUpdateShipmentPayload(payload))
+  return { id: unwrap<BackendShipmentRow>(res).id }
 }
 
-// ─── Delete ───────────────────────────────────────────────────────
-/**
- * DELETE /shipments/:id  (soft delete — sets deleted_at)
- */
-export async function deleteShipment(id: string): Promise<void> {
-  await del<{ success: boolean; status_code: number }>(`${BASE}/${id}`)
+// ─── Status transitions ───────────────────────────────────────────
+/** POST /shipments/:id/deliver — SHIPPED → DELIVERED */
+export async function deliverShipment(id: string, payload: DeliverShipmentPayload): Promise<{ id: string }> {
+  const res = await post<WireEnvelope>(`/shipments/${id}/deliver`, mapDeliverPayload(payload))
+  return { id: unwrap<BackendShipmentRow>(res).id }
+}
+
+/** POST /shipments/:id/complete — DELIVERED → COMPLETED (backend checks paid invoice + paid underwriters) */
+export async function completeShipment(id: string): Promise<{ id: string }> {
+  const res = await post<WireEnvelope>(`/shipments/${id}/complete`)
+  return { id: unwrap<BackendShipmentRow>(res).id }
+}
+
+// ─── Documents ────────────────────────────────────────────────────
+/** POST /shipments/:id/documents (multipart: file + documentType) */
+export async function uploadShipmentDocument(id: string, documentType: string, file: File): Promise<ShipmentAttachment> {
+  const formData = new FormData()
+  formData.append('documentType', documentType)
+  formData.append('file', file)
+  const res = await post<WireEnvelope>(`/shipments/${id}/documents`, formData)
+  return mapShipmentAttachment(unwrap<BackendShipmentDocumentItem>(res))
+}
+
+/** DELETE /shipments/:id/documents/:documentId (soft delete) */
+export async function deleteShipmentDocument(id: string, documentId: string): Promise<void> {
+  await del<WireEnvelope>(`/shipments/${id}/documents/${documentId}`)
 }

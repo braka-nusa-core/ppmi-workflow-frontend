@@ -9,7 +9,7 @@ export * from '../../api/shipment'
 export const fetchShipmentList: typeof real.fetchShipmentList = async (filters = {}) =>
   demoList(getDemoDataset().shipmentList, filters, {
     searchFields: ['docNumber', 'invoiceNumber', 'courier', 'trackingNumber'],
-    filters:      { invoiceId: 'invoiceId', paymentId: 'paymentId' },
+    filters:      { invoiceId: 'invoiceId', status: 'status' },
   }) as unknown as Awaited<ReturnType<typeof real.fetchShipmentList>>
 
 export const fetchShipmentDetail: typeof real.fetchShipmentDetail = async (id) =>

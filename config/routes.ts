@@ -99,20 +99,19 @@ export const ROUTES = {
   payment: {
     list: '/dashboard/payment',
     new:  '/dashboard/payment/new',
-    detail: (id: string) => `/dashboard/payment/${id}`,
+    detail: (id: string, invoiceId?: string) => `/dashboard/payment/${id}${invoiceId ? `?invoiceId=${invoiceId}` : ''}`,
   },
 
   outgoingPayment: {
     list: '/dashboard/outgoing-payment',
     new:  '/dashboard/outgoing-payment/new',
-    detail: (id: string) => `/dashboard/outgoing-payment/${id}`,
+    detail: (id: string, policyId?: string) => `/dashboard/outgoing-payment/${id}${policyId ? `?policyId=${policyId}` : ''}`,
   },
 
   shipment: {
     list: '/dashboard/shipment',
     new:  '/dashboard/shipment/new',
     detail: (id: string) => `/dashboard/shipment/${id}`,
-    edit:   (id: string) => `/dashboard/shipment/${id}/edit`,
   },
 
   finance: {

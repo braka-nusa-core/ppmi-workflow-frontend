@@ -1,47 +1,58 @@
+// lib/validations/invoice.ts
+// Zod schemas aligned with ppmi-workflow-backend-2 invoices.validation.ts
+
 import { z } from 'zod'
 
-export const bankInfoSchema = z.object({
-  bankName:      z.string().min(1, 'Bank name is required'),
-  accountNumber: z.string().min(1, 'Account number is required'),
-  accountName:   z.string().min(1, 'Account name is required'),
-  bankBranch:    z.string().optional(),
-  swiftCode:     z.string().optional(),
+const decimalRegex = /^\d+(\.\d+)?$/
+const maxDecimals = (decimals: number) => (value: string) => (value.split('.')[1] ?? '').length <= decimals
+
+const money = z
+  .union([z.string(), z.number()])
+  .transform((v) => String(v).trim())
+  .refine((v) => decimalRegex.test(v), { message: 'Must be a non-negative number' })
+  .refine((v) => maxDecimals(2)(v), { message: 'Must have at most 2 decimal places' })
+
+const rate = z
+  .union([z.string(), z.number()])
+  .transform((v) => String(v).trim())
+  .refine((v) => decimalRegex.test(v), { message: 'Must be a non-negative number' })
+  .refine((v) => maxDecimals(4)(v), { message: 'Must have at most 4 decimal places' })
+
+const text = z.string().trim().min(1).nullable().optional()
+
+export const invoiceItemSchema = z.object({
+  description: z.string().trim().min(1),
+  policyNumber: text,
+  voyageFrom: text,
+  voyageTo: text,
+  subjectInterest: text,
+  sailingStart: z.coerce.date().nullable().optional(),
+  sailingEnd: z.coerce.date().nullable().optional(),
+  sumInsured: money.nullable().optional(),
+  rate: rate.nullable().optional(),
+  total: money.nullable().optional(),
 })
 
-export const createInvoiceSchema = z.object({
-  // Linked Voucher Invoice
-  voucherInvoiceId: z.string().min(1, 'Linked Voucher Invoice is required'),
-  division: z.enum(['PI', 'HM', 'CARGO'], { required_error: 'Division is required' }),
+export const invoiceFields = {
+  invoiceNumber: z.string().trim().min(1).optional(),
+  issueDate: z.coerce.date(),
+  dueDate: z.coerce.date().optional(),
+  paymentTermDays: z.number().int().min(0).max(365).default(14),
+  currency: z.enum(['IDR', 'USD']),
+  insuranceTypeLabel: text,
+  billToName: z.string().trim().min(1),
+  billToAddress: text,
+  coverName: text,
+  items: z.array(invoiceItemSchema).min(1),
+  discount: money.optional(),
+  stampDutyPolicyCost: money.optional(),
+  bankId: z.string().min(1).nullable().optional(),
+  paymentDetail: text,
+  notes: text,
+  signerName: text,
+  signerTitle: text,
+}
 
-  // Billing
-  insuredName:    z.string().min(1, 'Insured name is required'),
-  vesselName:     z.string().optional(),
-  billingAddress: z.string().optional(),
-  billingContact: z.string().optional(),
-
-  // Financial
-  currency:    z.enum(['IDR', 'USD']),
-  subtotal:    z.number({ invalid_type_error: 'Amount is required' })
-                 .min(1, 'Amount must be greater than 0'),
-  taxRate:     z.number().min(0).max(100).optional(),
-  discount:    z.number().min(0).optional(),
-
-  // Dates
-  issueDate: z.string().min(1, 'Issue date is required'),
-  dueDate:   z.string().min(1, 'Due date is required'),
-
-  // Payment
-  paymentTerms: z.string().optional(),
-  bankInfo:     bankInfoSchema.optional(),
-
-  // Notes
-  internalNotes: z.string().optional(),
-}).refine(
-  (data) => {
-    if (!data.issueDate || !data.dueDate) return true
-    return new Date(data.dueDate) >= new Date(data.issueDate)
-  },
-  { message: 'Due date must be on or after issue date', path: ['dueDate'] }
-)
+export const createInvoiceSchema = z.object(invoiceFields)
 
 export type CreateInvoiceFormData = z.infer<typeof createInvoiceSchema>

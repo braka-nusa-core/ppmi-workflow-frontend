@@ -16,12 +16,12 @@ interface RfiTableActionsConfig {
 export function buildRfiColumns(a: RfiTableActionsConfig): ColumnDef<RfiListItem>[] {
   return [
     {
-      key: 'id', header: 'RFI No.', width: 200, sticky: 'left',
+      key: 'requestNumber', header: 'RFI No.', width: 200, sticky: 'left',
       render: (row) => (
         <div className="flex items-center gap-2">
           <ClipboardList size={13} className="text-[#7a8fa3] flex-shrink-0" strokeWidth={1.6} />
           <span className="text-[12px] font-semibold text-[#123d6b] font-mono tracking-tight">
-            {row.id}
+            {row.requestNumber}
           </span>
         </div>
       ),
@@ -34,14 +34,20 @@ export function buildRfiColumns(a: RfiTableActionsConfig): ColumnDef<RfiListItem
           onClick={(e) => e.stopPropagation()}
           className="text-[11px] font-medium text-[#3a5068] font-mono hover:text-[#123d6b] hover:underline transition-colors"
         >
-          {row.policyNumber ?? row.policyId}
+          {row.policyNumber}
         </a>
       ),
     },
     {
-      key: 'insured', header: 'Insured', minWidth: 160, sortable: true,
+      key: 'clientName', header: 'Client', minWidth: 160, sortable: true,
       render: (row) => (
-        <span className="text-[13px] font-medium text-[#18273a]">{row.insured ?? '—'}</span>
+        <span className="text-[13px] font-medium text-[#18273a]">{row.clientName ?? '—'}</span>
+      ),
+    },
+    {
+      key: 'insuranceType', header: 'Insurance Type', width: 140,
+      render: (row) => (
+        <span className="text-[12px] text-[#3a5068]">{row.insuranceType ?? '—'}</span>
       ),
     },
     {
@@ -67,7 +73,7 @@ export function buildRfiColumns(a: RfiTableActionsConfig): ColumnDef<RfiListItem
       render: (row) => (
         <TableActions
           onView={() => a.onView(row)}
-          onEdit={a.canEdit && row.status === 'DRAFT' ? () => a.onEdit(row) : undefined}
+          onEdit={a.canEdit && (row.status === 'DRAFT' || row.status === 'RETURNED_TO_TECHNICAL') ? () => a.onEdit(row) : undefined}
         />
       ),
     },

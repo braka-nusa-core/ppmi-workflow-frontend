@@ -15,6 +15,7 @@
 // ═══════════════════════════════════════════════════════════════
 
 import { clean, isBlank } from './fromPni'
+import { emptySettings, settingsIssues, type PniQuotationSettings } from './pniSettings'
 
 /** Which client and insurance type the quotation belongs to (not part of any paper). */
 export interface PniClientContext {
@@ -22,6 +23,11 @@ export interface PniClientContext {
   clientId:        string
   newClient:       { name: string; address: string; phone: string; email: string; contactPerson: string }
   insuranceTypeId: string
+  /**
+   * P&I settings no paper prints (reference date, premium/cover type, vessel scope + count, voyage type).
+   * Optional: a context without it adds nothing to the payload, exactly as before these fields existed.
+   */
+  settings?:       PniQuotationSettings
 }
 
 export const emptyClientContext = (): PniClientContext => ({
@@ -29,6 +35,7 @@ export const emptyClientContext = (): PniClientContext => ({
   clientId: '',
   newClient: { name: '', address: '', phone: '', email: '', contactPerson: '' },
   insuranceTypeId: '',
+  settings: emptySettings(),
 })
 
 /** Everything wrong with the data, reported together (shown to the user as-is). */
@@ -40,7 +47,7 @@ export class PniSaveError extends Error {
 }
 
 export function contextIssues(ctx: PniClientContext, creating: boolean): string[] {
-  const issues: string[] = []
+  const issues: string[] = [...settingsIssues(ctx.settings)]
   if (!ctx.insuranceTypeId) issues.push('Select the insurance type.')
   if (creating && ctx.clientMode === 'new') {
     if (!clean(ctx.newClient.name)) issues.push('Enter the new client’s name.')

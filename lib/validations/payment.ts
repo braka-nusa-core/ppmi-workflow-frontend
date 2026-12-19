@@ -5,18 +5,14 @@ const paymentMethodEnum = z.enum(
   { required_error: 'Payment method is required' }
 )
 
-// Matches POST /finance/ar/payments per the latest Finance API
-// Specification: { invoiceId, paymentDate, amount, paymentMethod,
-// bankAccount, referenceNumber, notes }. Used for both the full
-// Create page and the in-detail "record a payment" modal — under the
-// flat per-payment-record model there's no separate "installment"
-// operation; every payment against an invoice is the same shape.
+// Matches POST /invoices/:invoiceId/incoming-payments per Phase 4.
+// { paymentDate, amount, paymentMethod, bankId, receiptNumber, notes }.
 export const recordPaymentSchema = z.object({
   paidAmount:      z.number({ invalid_type_error: 'Amount is required' }).min(1, 'Amount must be greater than 0'),
   paidDate:        z.string().min(1, 'Payment date is required'),
   paymentMethod:   paymentMethodEnum,
-  bankAccount:     z.string().optional(),
-  referenceNumber: z.string().optional(),
+  bankId:          z.string().optional(),
+  receiptNumber:   z.string().optional(),
   notes:           z.string().optional(),
 })
 
@@ -27,8 +23,8 @@ export const createPaymentSchema = z.object({
   paidDate:        z.string().min(1, 'Payment date is required'),
   paidAmount:      z.number({ invalid_type_error: 'Amount is required' }).min(1, 'Amount must be greater than 0'),
   paymentMethod:   paymentMethodEnum,
-  bankAccount:     z.string().optional(),
-  referenceNumber: z.string().optional(),
+  bankId:          z.string().optional(),
+  receiptNumber:   z.string().optional(),
   notes:           z.string().optional(),
 })
 

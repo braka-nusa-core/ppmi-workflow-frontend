@@ -1,0 +1,4 @@
+app/dashboard/shipment/[id]/edit/page.tsx
+components/shipment/ShipmentActivityTimeline.tsx
+components/shipment/ShipmentDetailInfoPanels.tsx
+components/shipment/ShipmentEditClient.tsx

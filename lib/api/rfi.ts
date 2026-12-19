@@ -1,152 +1,138 @@
-import { get, post, put, del } from '@/lib/api/client'
+import { get, post, patch, del } from '@/lib/api/client'
 import type { PaginatedResponse } from '@/types/api'
 import type {
-  RfiDocument,
+  RfiDetail,
   RfiListItem,
-  RfiChecklistItem,
-  RfiAttachment,
+  RfiDocument,
   CreateRfiPayload,
   UpdateRfiPayload,
-  UpdateChecklistPayload,
-  RfiHistoryEvent,
+  ApproveRfiPayload,
+  ReturnRfiPayload,
   RfiFilters,
+  RfiDocumentType,
 } from '@/types/rfi'
 import type {
-  BackendRfiListEnvelope,
-  BackendRfiDetailEnvelope,
-  BackendRfiMutationEnvelope,
-  BackendRfiChecklistEnvelope,
-  BackendRfiAttachmentListEnvelope,
-  BackendRfiAttachmentEnvelope,
-  BackendRfiHistoryEnvelope,
+  BackendRfiListResponse,
+  BackendRfiDetailResponse,
+  BackendRfiCreateResponse,
+  BackendRfiUpdateResponse,
+  BackendRfiDocumentResponse,
+  BackendRfiDeleteResponse,
 } from '@/types/backend/rfi'
 import {
   mapRfiListItem,
   mapRfiDetail,
-  mapChecklist,
-  mapAttachment,
-  mapRfiHistoryEvent,
   mapCreateRfiPayload,
   mapUpdateRfiPayload,
-  mapUpdateChecklistPayload,
+  mapApproveRfiPayload,
+  mapReturnRfiPayload,
   mapRfiQueryParams,
   mapRfiListPagination,
 } from '@/lib/adapters/rfi'
 
-const BASE = '/api/v1/request-for-invoices'
+const BASE = '/api/v1/request-invoices'
 
 // ─── List ─────────────────────────────────────────────────────────
-/** GET /api/v1/request-for-invoices — Permission: rfi.read */
+/** GET /api/v1/request-invoices — Permission: request-invoice.read */
 export async function fetchRfiList(
-  filters: RfiFilters & { page?: number } = {}
+  filters: RfiFilters & { page?: number; limit?: number } = {}
 ): Promise<PaginatedResponse<RfiListItem>> {
   const params   = mapRfiQueryParams(filters)
-  const envelope = await get<BackendRfiListEnvelope>(BASE, { params })
-  const items    = envelope.data.map(mapRfiListItem)
-  return mapRfiListPagination(items, envelope.pagination)
+  const response = await get<BackendRfiListResponse>(BASE, { params })
+  const items    = response.items.map(mapRfiListItem)
+  return mapRfiListPagination(items, response)
 }
 
 // ─── Detail ───────────────────────────────────────────────────────
-/** GET /api/v1/request-for-invoices/:id — Permission: rfi.read */
-export async function fetchRfiDetail(id: string): Promise<RfiDocument> {
-  const envelope = await get<BackendRfiDetailEnvelope>(`${BASE}/${id}`)
-  return mapRfiDetail(envelope.data)
+/** GET /api/v1/request-invoices/:id — Permission: request-invoice.read
+ * Returns RFI with documents, reviews, and computed checklist inline.
+ */
+export async function fetchRfiDetail(id: string): Promise<RfiDetail> {
+  const response = await get<BackendRfiDetailResponse>(`${BASE}/${id}`)
+  return mapRfiDetail(response)
 }
 
 // ─── Create ───────────────────────────────────────────────────────
-/**
- * POST /api/v1/request-for-invoices — Permission: rfi.create
- * Business rules: policy must be PLACEMENT_COMPLETED; one active
- * RFI (DRAFT/WAITING_FINANCE) per policy; status starts DRAFT.
+/** POST /api/v1/policies/:policyId/request-invoices — Permission: request-invoice.create
+ * Business rules: policy must be PLACEMENT_COMPLETED; one RFI per policy; status starts DRAFT.
  */
-export async function createRfi(payload: CreateRfiPayload): Promise<{ id: string }> {
-  const envelope = await post<BackendRfiMutationEnvelope>(BASE, mapCreateRfiPayload(payload))
-  return { id: envelope.data.id }
+export async function createRfi(policyId: string, payload: CreateRfiPayload): Promise<{ id: string }> {
+  const response = await post<BackendRfiCreateResponse>(
+    `/api/v1/policies/${policyId}/request-invoices`,
+    mapCreateRfiPayload(payload)
+  )
+  return { id: response.id }
 }
 
 // ─── Update ───────────────────────────────────────────────────────
-/** PUT /api/v1/request-for-invoices/:id — only while status is DRAFT */
+/** PATCH /api/v1/request-invoices/:id — only while status is DRAFT or RETURNED_TO_TECHNICAL */
 export async function updateRfi(id: string, payload: UpdateRfiPayload): Promise<void> {
-  await put<BackendRfiMutationEnvelope>(`${BASE}/${id}`, mapUpdateRfiPayload(payload))
+  await patch<BackendRfiUpdateResponse>(`${BASE}/${id}`, mapUpdateRfiPayload(payload))
 }
 
-// ─── Checklist ────────────────────────────────────────────────────
-/** GET /api/v1/request-for-invoices/:id/checklist */
-export async function fetchRfiChecklist(id: string): Promise<RfiChecklistItem[]> {
-  const envelope = await get<BackendRfiChecklistEnvelope>(`${BASE}/${id}/checklist`)
-  return mapChecklist(envelope.data)
-}
-
-/**
- * PUT /api/v1/request-for-invoices/:id/checklist
- * The endpoint replaces the whole checklist object, so `current` (the
- * checklist state already on hand) is merged with the toggled field(s)
- * before sending — same pattern as Policy's updateMember, applied to a
- * whole-object-replace endpoint instead of a single-field one.
+// ─── Documents ────────────────────────────────────────────────────
+/** POST /api/v1/request-invoices/:id/documents — multipart/form-data
+ * Permission: request-invoice.update
  */
-export async function updateRfiChecklist(
+export async function uploadRfiDocument(
   id: string,
-  current: RfiChecklistItem[],
-  updates: UpdateChecklistPayload
-): Promise<RfiChecklistItem[]> {
-  const payload  = mapUpdateChecklistPayload(current, updates)
-  const envelope = await put<BackendRfiChecklistEnvelope>(`${BASE}/${id}/checklist`, payload)
-  return mapChecklist(envelope.data)
-}
-
-// ─── Attachments ──────────────────────────────────────────────────
-/** POST /api/v1/request-for-invoices/:id/attachments — multipart/form-data */
-export async function uploadRfiAttachment(id: string, file: File): Promise<RfiAttachment> {
+  file: File,
+  documentType: RfiDocumentType
+): Promise<RfiDocument> {
   const formData = new FormData()
   formData.append('file', file)
-  const envelope = await post<BackendRfiAttachmentEnvelope>(
-    `${BASE}/${id}/attachments`,
-    formData
-  )
-  return mapAttachment(envelope.data)
+  formData.append('documentType', documentType)
+  
+  const response = await post<BackendRfiDocumentResponse>(`${BASE}/${id}/documents`, formData)
+  return {
+    id:           response.id,
+    documentType: response.documentType,
+    fileName:     response.fileName,
+    url:          response.url,
+    mimeType:     '',
+    fileSize:     0,
+    uploadedById: '',
+    createdAt:    new Date().toISOString(),
+    updatedAt:    new Date().toISOString(),
+  }
 }
 
-/** GET /api/v1/request-for-invoices/:id/attachments */
-export async function fetchRfiAttachments(id: string): Promise<RfiAttachment[]> {
-  const envelope = await get<BackendRfiAttachmentListEnvelope>(`${BASE}/${id}/attachments`)
-  return envelope.data.map(mapAttachment)
-}
-
-/** DELETE /api/v1/request-for-invoices/:id/attachments/:attachmentId */
-export async function deleteRfiAttachment(id: string, attachmentId: string): Promise<void> {
-  await del<{ success: boolean }>(`${BASE}/${id}/attachments/${attachmentId}`)
+/** DELETE /api/v1/request-invoices/:id/documents/:documentId
+ * Permission: request-invoice.update
+ */
+export async function deleteRfiDocument(id: string, documentId: string): Promise<void> {
+  await del<BackendRfiDeleteResponse>(`${BASE}/${id}/documents/${documentId}`)
 }
 
 // ─── Submit ───────────────────────────────────────────────────────
-/**
- * POST /api/v1/request-for-invoices/:id/submit — Permission: rfi.submit
- * Backend validates: policy number, placement completed, leader,
- * share = 100%, checklist complete, attachment (if required).
- * Status DRAFT → WAITING_FINANCE.
+/** POST /api/v1/request-invoices/:id/submit — Permission: request-invoice.submit
+ * Backend validates: all required documents uploaded.
+ * Status DRAFT → RFI_SUBMITTED.
  */
 export async function submitRfi(id: string): Promise<void> {
-  await post<BackendRfiMutationEnvelope>(`${BASE}/${id}/submit`)
+  await post<BackendRfiUpdateResponse>(`${BASE}/${id}/submit`, {})
 }
 
-// ─── Cancel ───────────────────────────────────────────────────────
-/**
- * POST /api/v1/request-for-invoices/:id/cancel — Permission: rfi.cancel
- * Status WAITING_FINANCE → CANCELLED. Only Administrator or the RFI's
- * creator, and only before Finance has processed it.
+// ─── Finance Actions ──────────────────────────────────────────────
+/** POST /api/v1/request-invoices/:id/approve — Permission: request-invoice.review
+ * Finance approves: status RFI_SUBMITTED → READY_FOR_INVOICE.
  */
-export async function cancelRfi(id: string): Promise<void> {
-  await post<BackendRfiMutationEnvelope>(`${BASE}/${id}/cancel`)
+export async function approveRfi(id: string, payload: ApproveRfiPayload): Promise<void> {
+  await post<BackendRfiUpdateResponse>(`${BASE}/${id}/approve`, mapApproveRfiPayload(payload))
 }
 
-// NOTE: POST /:id/processed is intentionally NOT exposed here. Per the
-// RFI API Specification: "Endpoint ini sebaiknya hanya dipanggil oleh
-// sistem atau oleh modul Voucher Invoice, bukan secara manual oleh
-// pengguna." No RFI-module UI action should call it — it belongs to
-// the Voucher Invoice module (Phase 5), which is out of scope here.
+/** POST /api/v1/request-invoices/:id/return — Permission: request-invoice.review
+ * Finance returns to Technical: status RFI_SUBMITTED → RETURNED_TO_TECHNICAL.
+ * Notes required.
+ */
+export async function returnRfi(id: string, payload: ReturnRfiPayload): Promise<void> {
+  await post<BackendRfiUpdateResponse>(`${BASE}/${id}/return`, mapReturnRfiPayload(payload))
+}
 
-// ─── History ──────────────────────────────────────────────────────
-/** GET /api/v1/request-for-invoices/:id/history */
-export async function fetchRfiHistory(id: string): Promise<RfiHistoryEvent[]> {
-  const envelope = await get<BackendRfiHistoryEnvelope>(`${BASE}/${id}/history`)
-  return envelope.data.map(mapRfiHistoryEvent)
+// ─── Delete ───────────────────────────────────────────────────────
+/** DELETE /api/v1/request-invoices/:id — Permission: request-invoice.update
+ * Soft delete (DRAFT only).
+ */
+export async function deleteRfi(id: string): Promise<void> {
+  await del<BackendRfiDeleteResponse>(`${BASE}/${id}`)
 }

@@ -10,6 +10,7 @@ const STATUS_CONFIG: Record<PolicyStatus, {
   dot:    string
 }> = {
   WAITING_POLICY:        { label: 'Waiting Policy',        bg: '#f0f4f7', text: '#3a5068', border: '#b5cede', dot: '#7a8fa3' },
+  POLICY_ISSUED:         { label: 'Policy Issued',         bg: '#e8f3fb', text: '#123d6b', border: '#93c4e5', dot: '#123d6b' },
   POLICY_CREATED:        { label: 'Policy Created',        bg: '#e8f3fb', text: '#123d6b', border: '#93c4e5', dot: '#123d6b' },
   PLACEMENT_IN_PROGRESS: { label: 'Placement In Progress', bg: '#fdf7ed', text: '#7a5000', border: '#f0cd7a', dot: '#e0a020' },
   PLACEMENT_COMPLETED:   { label: 'Placement Completed',   bg: '#eaf6f0', text: '#1a5c38', border: '#96d6b4', dot: '#1a5c38' },

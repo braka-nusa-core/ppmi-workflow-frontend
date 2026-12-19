@@ -1,19 +1,17 @@
 'use client'
 
-import { Receipt, Download, Send } from 'lucide-react'
+import { Receipt, Download } from 'lucide-react'
 import { formatCurrency, formatDateShort, daysUntilDue } from '@/lib/format'
 import { cn }                      from '@/lib/utils'
 import type { ColumnDef }          from '@/components/table/DataTable'
 import type { InvoiceListItem }    from '@/types/invoice'
-import { InvoiceStatusBadge, PaymentStatusBadge } from './InvoiceStatusBadge'
-import { DivisionBadge }           from '@/components/ui/Badge'
+import { InvoiceStatusBadge } from './InvoiceStatusBadge'
 import { TableActions }            from '@/components/table/TableActions'
 
 interface InvoiceTableActionsConfig {
   onView:            (row: InvoiceListItem) => void
   onEdit:            (row: InvoiceListItem) => void
   onDownloadPDF:     (row: InvoiceListItem) => void
-  onMarkSent:        (row: InvoiceListItem) => void
   canEdit:           boolean
 }
 
@@ -25,7 +23,7 @@ export function buildInvoiceColumns(
 
   return [
     {
-      key:      'docNumber',
+      key:      'invoiceNumber',
       header:   'Invoice No.',
       width:    152,
       sortable: true,
@@ -34,46 +32,32 @@ export function buildInvoiceColumns(
         <div className="flex items-center gap-2">
           <Receipt size={13} className="text-[#7a8fa3] flex-shrink-0" strokeWidth={1.6} />
           <span className="text-[12px] font-semibold text-[#123d6b] font-mono tracking-tight">
-            {row.docNumber}
+            {row.invoiceNumber}
           </span>
         </div>
       ),
     },
     {
-      key:    'voucherInvoiceNumber',
-      header: 'Voucher Ref.',
+      key:    'requestInvoiceNumber',
+      header: 'RFI Ref.',
       width:  132,
       render: (row) => (
         <span className="text-[11px] font-medium text-[#3a5068] font-mono">
-          {row.voucherInvoiceNumber}
+          {row.requestInvoiceNumber ?? '—'}
         </span>
       ),
     },
     {
-      key:    'division',
-      header: 'Div.',
-      width:  68,
-      render: (row) => <DivisionBadge division={row.division} />,
-    },
-    {
-      key:      'insuredName',
-      header:   'Insured',
+      key:      'billToName',
+      header:   'Bill To',
       minWidth: 180,
       sortable: true,
       render:   (row) => (
-        <span className="text-[13px] font-medium text-[#18273a]">{row.insuredName}</span>
+        <span className="text-[13px] font-medium text-[#18273a]">{row.billToName ?? '—'}</span>
       ),
     },
     {
-      key:      'vesselName',
-      header:   'Vessel',
-      minWidth: 148,
-      render:   (row) => (
-        <span className="text-[12px] text-[#3a5068]">{row.vesselName ?? '—'}</span>
-      ),
-    },
-    {
-      key:      'totalAmount',
+      key:      'grandTotal',
       header:   'Amount',
       width:    148,
       align:    'right',
@@ -81,7 +65,7 @@ export function buildInvoiceColumns(
       render:   (row) => (
         <div className="text-right">
           <span className="text-[12px] font-semibold text-[#18273a] tabular-nums">
-            {formatCurrency(row.totalAmount, row.currency)}
+            {row.grandTotal ? formatCurrency(parseFloat(row.grandTotal), row.currency) : '—'}
           </span>
           {row.currency === 'USD' && (
             <span className="block text-[10px] text-[#7a8fa3]">USD</span>
@@ -95,9 +79,10 @@ export function buildInvoiceColumns(
       width:  112,
       sortable: true,
       render: (row) => {
+        if (!row.dueDate) return <span className="text-[12px] text-[#7a8fa3]">—</span>
         const days = daysUntilDue(row.dueDate)
-        const isOverdue = (days ?? 0) < 0 && row.paymentStatus !== 'PAID'
-        const isDueSoon = (days ?? 999) <= 7 && (days ?? 0) >= 0 && row.paymentStatus !== 'PAID'
+        const isOverdue = (days ?? 0) < 0 && row.status !== 'PAID'
+        const isDueSoon = (days ?? 999) <= 7 && (days ?? 0) >= 0 && row.status !== 'PAID'
 
         return (
           <div>
@@ -123,12 +108,6 @@ export function buildInvoiceColumns(
       },
     },
     {
-      key:    'paymentStatus',
-      header: 'Payment',
-      width:  88,
-      render: (row) => <PaymentStatusBadge status={row.paymentStatus} />,
-    },
-    {
       key:    'status',
       header: 'Status',
       width:  96,
@@ -152,17 +131,11 @@ export function buildInvoiceColumns(
       render:    (row) => (
         <TableActions
           onView={() => actions.onView(row)}
-          onEdit={actions.canEdit && row.status === 'DRAFT'
+          onEdit={actions.canEdit && row.status === 'UNPAID'
             ? () => actions.onEdit(row)
             : undefined
           }
           extra={[
-            {
-              label:   'Mark as Sent',
-              icon:    <Send size={13} />,
-              onClick: () => actions.onMarkSent(row),
-              hidden:  row.status !== 'ISSUED' || !actions.canEdit,
-            },
             {
               label:   'Download PDF',
               icon:    <Download size={13} />,

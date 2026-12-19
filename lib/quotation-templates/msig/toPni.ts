@@ -24,6 +24,7 @@ import {
   contextIssues, parseAmount, parseWhole, PniSaveError, quotationFields, textPatch, unclearable,
   type PniClientContext,
 } from '../shared/toPni'
+import { settingsWrite } from '../shared/pniSettings'
 import { MSIG_TEMPLATE } from './template'
 import type { MsigCoverageAmounts, MsigFormData, MsigVessel } from './types'
 
@@ -85,6 +86,7 @@ export function buildMsigCreate(data: MsigFormData, ctx: PniClientContext, templ
   const cov: Record<Role, Parsed> = { pni: parseCoverage('pni', data.pni, issues), war: parseCoverage('war', data.war, issues) }
   const vessels = data.vessels.map((v, i) => ({ key: v.id, ...vesselFields(v, i, false, undefined, issues) }))
   if (issues.length) throw new PniSaveError(issues)
+  const settings = settingsWrite(ctx.settings)
 
   const insuranceBlocks: Loose[] = [{ key: 'pni', typeOfInsurance: SECTION.pni.typeText, currency: currencyOf('pni'), maximumInsured: cov.pni.max, premium: cov.pni.prem, sortOrder: 0 }]
   const deductibles: Loose[] = []
@@ -95,8 +97,8 @@ export function buildMsigCreate(data: MsigFormData, ctx: PniClientContext, templ
   }
   return {
     payload: {
-      quotation: { ...quotationFields(ctx, { insured: data.assured }, templateVersion), insuranceTypeId: ctx.insuranceTypeId },
-      pni: { clubCode: 'MSIG', referenceNumber: clean(data.reference) || undefined, signatureDate: clean(data.issueDate) || undefined },
+      quotation: { ...quotationFields(ctx, { insured: data.assured }, templateVersion), insuranceTypeId: ctx.insuranceTypeId, ...settings.quotation },
+      pni: { clubCode: 'MSIG', referenceNumber: clean(data.reference) || undefined, signatureDate: clean(data.issueDate) || undefined, ...settings.pni },
       vessels, insuranceBlocks, deductibles,
     },
     periodText: clean(data.period) || undefined,
@@ -157,13 +159,15 @@ export function buildMsigUpdate(data: MsigFormData, ctx: PniClientContext, templ
   if (removedVessels.length) remove.vesselIds = removedVessels
   if (removedDeductibles.length) remove.deductibleIds = removedDeductibles
   const q = original.quotation as Loose
+  const settings = settingsWrite(ctx.settings, original)
   return {
     payload: {
       // insuranceTypeId is fixed at creation (the P&I update schema does not accept it)
-      quotation: quotationFields(ctx, { insured: data.assured }, templateVersion, q),
+      quotation: { ...quotationFields(ctx, { insured: data.assured }, templateVersion, q), ...settings.quotation },
       pni: {
         referenceNumber: textPatch(data.reference, original.referenceNumber, true),
         signatureDate: textPatch(data.issueDate, original.signatureDate, true),
+        ...settings.pni,
       },
       vessels, insuranceBlocks, deductibles,
       ...(Object.keys(remove).length ? { remove } : {}),

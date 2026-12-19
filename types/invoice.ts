@@ -1,44 +1,28 @@
-import type { Division } from './workflow'
+// Invoice types — aligned with ppmi-workflow-backend-2 Invoice contract
 
-// ─── Invoice-specific statuses ───────────────────────────────────
-// Aligned with the latest Finance API Specification's documented
-// Invoice Status flow: DRAFT → ISSUED → UNPAID → PARTIAL → PAID.
-// The earlier contract's PENDING/VOUCHER/SHIPPED/CLOSED are retired —
-// VOUCHER in particular no longer makes sense now that Voucher
-// precedes Invoice instead of following it (Phase 5/6).
+export type InvoiceCurrency = 'IDR' | 'USD'
+
 export type InvoiceStatus =
-  | 'DRAFT'
-  | 'ISSUED'
+  | 'INVOICE_ISSUED'
   | 'UNPAID'
-  | 'PARTIAL'
+  | 'PARTIALLY_PAID'
   | 'PAID'
 
-export type InvoicePaymentStatus =
-  | 'UNPAID'
-  | 'PARTIAL'
-  | 'PAID'
+export type InvoiceDocumentType = 'INVOICE_PDF' | 'VOUCHER'
 
-// ─── Bank info ───────────────────────────────────────────────────
-export interface BankInfo {
-  bankName:      string
-  accountNumber: string
-  accountName:   string
-  bankBranch?:   string
-  swiftCode?:    string
+// Invoice document attachment (file upload)
+export interface InvoiceDocumentAttachment {
+  id: string
+  documentType: InvoiceDocumentType
+  fileName?: string | null
+  url?: string | null
+  createdAt: string
 }
 
-// ─── Attachment ──────────────────────────────────────────────────
-export interface InvoiceAttachment {
-  id:         string
-  filename:   string
-  filesize:   number
-  filetype:   string
-  uploadedBy: string
-  uploadedAt: string
-  url?:       string
-}
+// DEPRECATED: Old components still reference InvoiceDocument as the main invoice type
+// New code should use InvoiceDetail. This alias preserves backward compatibility.
+export type { InvoiceDetail as InvoiceDocument }
 
-// ─── Activity ────────────────────────────────────────────────────
 export type InvoiceActivityType =
   | 'created'
   | 'updated'
@@ -47,130 +31,207 @@ export type InvoiceActivityType =
   | 'payment_received'
   | 'payment_partial'
   | 'overdue_flagged'
-  | 'voucher_generated'
   | 'cancelled'
+  | 'voucher_generated'
   | 'note_added'
 
 export interface InvoiceActivity {
-  id:          string
-  type:        InvoiceActivityType
+  id: string
+  type: InvoiceActivityType
+  title: string
   description: string
-  actor:       string
-  timestamp:   string
-  meta?: {
-    fromStatus?: InvoiceStatus
-    toStatus?:   InvoiceStatus
-    amount?:     number
-    currency?:   'IDR' | 'USD'
+  timestamp: string
+  user?: {
+    name: string
+    email: string
   }
+  meta?: Record<string, unknown>
 }
 
-// ─── Full Invoice Document ───────────────────────────────────────
-export interface InvoiceDocument {
-  id:             string
-  docNumber:      string
-  division:       Division
-  status:         InvoiceStatus
-  paymentStatus:  InvoicePaymentStatus
-
-  // Linked documents
-  voucherInvoiceId:      string
-  voucherInvoiceNumber:  string
-
-  // System Auto Fill fields — per the latest Finance API Specification,
-  // these are sourced from the Voucher Invoice's RFI/Policy chain and
-  // must never be manually entered on create/edit.
-  policyNumber?:         string
-  premium?:              number
-  insuranceCompanyName?: string
-  leaderName?:           string
-  memberNames?:          string[]
-
-  // Billing
-  insuredName:     string
-  vesselName?:     string
-  billingAddress?: string
-  billingContact?: string
-
-  // Financial
-  currency:        'IDR' | 'USD'
-  subtotal:        number
-  taxRate?:        number
-  taxAmount?:      number
-  discount?:       number
-  totalAmount:     number
-  paidAmount:      number
-  remainingAmount: number
-
-  // Dates
-  issueDate:       string
-  dueDate:         string
-  sentDate?:       string
-  paidDate?:       string
-
-  // Payment info
-  paymentTerms?:   string
-  bankInfo?:       BankInfo
-
-  // Notes & attachments
-  internalNotes?:  string
-  attachments?:    InvoiceAttachment[]
-
-  // Meta
-  createdBy:       string
-  createdAt:       string
-  updatedBy?:      string
-  updatedAt:       string
-  activity?:       InvoiceActivity[]
+// Invoice line item
+export interface InvoiceItem {
+  id?: string
+  description: string
+  policyNumber?: string | null
+  voyageFrom?: string | null
+  voyageTo?: string | null
+  subjectInterest?: string | null
+  sailingStart?: Date | string | null
+  sailingEnd?: Date | string | null
+  sumInsured?: string | null
+  rate?: string | null
+  total?: string | null
 }
 
-// ─── Invoice List Item (table row) ───────────────────────────────
+// Bank snapshot
+export interface InvoiceBankInfo {
+  bankId?: string | null
+  bankName?: string | null
+  bankAccountName?: string | null
+  bankAccountNumber?: string | null
+}
+
+// Invoice document (detail response)
+export interface InvoiceDetail {
+  id: string
+  requestInvoiceId: string
+  requestInvoiceNumber?: string
+  invoiceNumber: string
+  issueDate: string | null
+  dueDate: string | null
+  currency: InvoiceCurrency
+  status: InvoiceStatus
+
+  // Snapshots
+  insuranceTypeLabel?: string | null
+  billToName?: string | null
+  billToAddress?: string | null
+  coverName?: string | null
+
+  // Amounts
+  grossPremium?: string | null
+  discount?: string | null
+  nettPremium?: string | null
+  stampDutyPolicyCost?: string | null
+  subtotal?: string | null
+  ppn?: string | null
+  grandTotal?: string | null
+  balanceDue?: string | null
+  amountInWords?: string | null
+
+  // Payment
+  paymentTermDays?: number | null
+  paymentDetail?: string | null
+  
+  // Bank
+  bankId?: string | null
+  bankName?: string | null
+  bankAccountName?: string | null
+  bankAccountNumber?: string | null
+
+  // Notes
+  notes?: string | null
+  signerName?: string | null
+  signerTitle?: string | null
+
+  // Relations
+  items: InvoiceItem[]
+  documents: InvoiceDocumentAttachment[]
+  activity?: InvoiceActivity[]
+
+  // Payment summary
+  paymentSummary?: {
+    balanceDue: string | null
+    paidAmount: string | null
+    remaining: string | null
+  }
+
+  createdAt: string
+  updatedAt: string
+
+  // ─── DEPRECATED FIELDS (backward compat) ───────────────────────────────
+  /** @deprecated Use invoiceNumber instead */
+  docNumber?: string
+  /** @deprecated Backend no longer provides division */
+  division?: string
+  /** @deprecated Use grandTotal instead */
+  totalAmount?: string
+  /** @deprecated Use paymentSummary.paidAmount instead */
+  paidAmount?: string
+  /** @deprecated Use paymentSummary.remaining instead */
+  remainingAmount?: string
+}
+
+// Invoice list item
 export interface InvoiceListItem {
-  id:                    string
-  docNumber:             string
-  division:              Division
-  voucherInvoiceNumber:  string
-  insuredName:           string
-  vesselName?:           string
-  currency:              'IDR' | 'USD'
-  totalAmount:           number
-  paidAmount:            number
-  remainingAmount:       number
-  dueDate:               string
-  status:                InvoiceStatus
-  paymentStatus:         InvoicePaymentStatus
-  createdAt:             string
+  id: string
+  requestInvoiceId: string
+  requestInvoiceNumber?: string
+  invoiceNumber: string
+  issueDate: string | null
+  dueDate: string | null
+  currency: InvoiceCurrency
+  status: InvoiceStatus
+  grandTotal?: string | null
+  billToName?: string | null
+  createdAt: string
+
+  // ─── DEPRECATED FIELDS (backward compat) ───────────────────────────────
+  /** @deprecated Use invoiceNumber instead */
+  docNumber?: string
+  /** @deprecated Backend no longer provides division */
+  division?: string
+  /** @deprecated Use grandTotal instead */
+  totalAmount?: string
 }
 
-// ─── Create Invoice Payload ──────────────────────────────────────
+// Create invoice payload
 export interface CreateInvoicePayload {
-  voucherInvoiceId: string
-  division:        Division
-  insuredName:     string
-  vesselName?:     string
-  billingAddress?: string
-  billingContact?: string
-  currency:        'IDR' | 'USD'
-  subtotal:        number
-  taxRate?:        number
-  discount?:       number
-  issueDate:       string
-  dueDate:         string
-  paymentTerms?:   string
-  bankInfo?:       BankInfo
-  internalNotes?:  string
+  invoiceNumber?: string
+  issueDate: Date | string
+  dueDate?: Date | string
+  paymentTermDays?: number
+  currency: InvoiceCurrency
+  insuranceTypeLabel?: string | null
+  billToName: string
+  billToAddress?: string | null
+  coverName?: string | null
+  items: InvoiceItem[]
+  discount?: string
+  stampDutyPolicyCost?: string
+  bankId?: string | null
+  paymentDetail?: string | null
+  notes?: string | null
+  signerName?: string | null
+  signerTitle?: string | null
 }
 
-export type UpdateInvoicePayload = Partial<CreateInvoicePayload> & {
-  status?: InvoiceStatus
+export type UpdateInvoicePayload = Partial<CreateInvoicePayload>
+
+// Invoice draft response (prefilled from RFI)
+export interface InvoiceDraft {
+  requestInvoiceId: string
+  policyId: string
+  quotationId: string
+  invoiceNumber: string
+  issueDate: string
+  dueDate: string
+  currency: InvoiceCurrency
+  insuranceTypeLabel: string | null
+  billToName: string | null
+  billToAddress: string | null
+  coverName: string | null
+  items: InvoiceItem[]
+  grossPremium: string | null
+  discount: string | null
+  nettPremium: string | null
+  stampDutyPolicyCost: string | null
+  balanceDue: string | null
+  amountInWords: string
+  paymentTermDays: number | null
+  paymentDetail: string | null
+  bankId: string | null
 }
 
-// ─── Filters ─────────────────────────────────────────────────────
+// Preview response (computed figures)
+export interface InvoicePreview {
+  items: InvoiceItem[]
+  grossPremium: string | null
+  discount: string | null
+  nettPremium: string | null
+  stampDutyPolicyCost: string | null
+  balanceDue: string | null
+  amountInWords: string
+}
+
+// List filters
 export interface InvoiceFilters {
-  search?:        string
-  status?:        InvoiceStatus | ''
-  paymentStatus?: InvoicePaymentStatus | ''
-  division?:      Division | ''
-  dueDateFrom?:   string
-  dueDateTo?:     string
+  status?: InvoiceStatus
+  currency?: InvoiceCurrency
+  q?: string
+  requestInvoiceId?: string
+  page?: number
+  limit?: number
 }
+
+// End of invoice types

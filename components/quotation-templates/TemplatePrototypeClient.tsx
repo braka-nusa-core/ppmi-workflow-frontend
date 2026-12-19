@@ -43,6 +43,8 @@ import type { Client } from '@/types/client'
 import type { QuotationStatus } from '@/types/quotation'
 import { createPniBackendModules } from './pniBackendModules'
 import { PniQuotationContextPanel } from './PniQuotationContextPanel'
+import { PniQuotationSettingsPanel } from './PniQuotationSettingsPanel'
+import { emptySettings, settingsFromDetail } from '@/lib/quotation-templates/shared/pniSettings'
 import { VesselPrefillSelector } from './VesselPrefillSelector'
 import { TemplateWorkspace, type ClientPrefillRequest, type VesselPrefillRequest } from './TemplateWorkspace'
 
@@ -222,7 +224,7 @@ export function TemplatePrototypeClient({ initialId }: { initialId?: string }) {
   const bridge = useMemo(() => ({
     get: () => ctxRef.current,
     loaded: (d: Parameters<typeof quotationText>[0]) => {
-      setCtx({ clientMode: 'existing', clientId: quotationText(d, 'clientId') ?? '', insuranceTypeId: quotationText(d, 'insuranceTypeId') ?? '', newClient: emptyClientContext().newClient })
+      setCtx({ clientMode: 'existing', clientId: quotationText(d, 'clientId') ?? '', insuranceTypeId: quotationText(d, 'insuranceTypeId') ?? '', newClient: emptyClientContext().newClient, settings: settingsFromDetail(d) })
       setSaved({ id: d.quotationId, quotationNumber: d.quotation.quotationNumber, status: d.quotation.status })
     },
   }), [])
@@ -318,6 +320,11 @@ export function TemplatePrototypeClient({ initialId }: { initialId?: string }) {
             ctx={ctx} onChange={onCtxChange} saved={saved}
             clients={clientsQ.data} clientsFailed={clientsQ.isError} insuranceTypes={typesQ.data}
             selectedClient={selectedClient}
+          />
+          <PniQuotationSettingsPanel
+            clubCode={code}
+            settings={ctx.settings ?? emptySettings()}
+            onChange={(next) => setCtx((c) => ({ ...c, settings: next }))}
           />
           {ctx.clientMode === 'existing' && ctx.clientId && !saved && (
             <VesselPrefillSelector

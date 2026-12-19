@@ -1,8 +1,8 @@
 'use client'
 
-import { useEffect }                 from 'react'
+import { useEffect, useMemo }         from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { useForm }                   from 'react-hook-form'
+import { useForm, useWatch }         from 'react-hook-form'
 import { zodResolver }               from '@hookform/resolvers/zod'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Save, X, Receipt }          from 'lucide-react'
@@ -13,7 +13,11 @@ import { Button }                    from '@/components/ui/Button'
 import { PageHeader }                from '@/components/layout/PageHeader'
 import { FormField, FormSection }    from '@/components/form/FormField'
 import { Input, Select, Textarea }   from '@/components/ui/Input'
+import { BankSelector }              from '@/components/payment/BankSelector'
 import { useToast }                  from '@/context/ToastContext'
+import { DocumentWorkspace }         from '@/components/finance-documents/DocumentWorkspace'
+import { FinanceDocumentPreview }    from '@/components/finance-documents/FinanceDocumentPreview'
+import { buildPaymentDocument }      from '@/lib/finance-documents/payment'
 
 const METHOD_OPTIONS = [
   { value: 'BANK_TRANSFER', label: 'Bank Transfer' },
@@ -46,20 +50,35 @@ export function PaymentCreateClient() {
       paidDate:        new Date().toISOString().slice(0, 10),
       paidAmount:      0,
       paymentMethod:   'BANK_TRANSFER',
-      bankAccount:     '',
-      referenceNumber: '',
+      bankId:          '',
+      receiptNumber:   '',
       notes:           '',
     },
   })
 
   const { register, handleSubmit, formState: { errors }, setValue } = form
 
+  // Live preview: always built from the CURRENT form values (provisional layout).
+  const watched = useWatch({ control: form.control })
+  const previewDoc = useMemo(
+    () => buildPaymentDocument({
+      values: watched as Partial<CreatePaymentFormData>,
+      linkedInvoice: invoice?.docNumber && invoice?.currency 
+        ? { docNumber: invoice.docNumber, currency: invoice.currency } 
+        : undefined,
+    }),
+    [watched, invoice],
+  )
+
   // Pre-fill invoiceId + suggest full outstanding amount once the
   // linked invoice loads.
   useEffect(() => {
     if (!invoice) return
     setValue('invoiceId', invoice.id)
-    setValue('paidAmount', invoice.totalAmount)
+    if (invoice.totalAmount) {
+      const amount = parseFloat(invoice.totalAmount)
+      if (!isNaN(amount)) setValue('paidAmount', amount)
+    }
   }, [invoice, setValue])
 
   // ── Create mutation ───────────────────────────────────────────
@@ -73,8 +92,8 @@ export function PaymentCreateClient() {
         paidDate:        data.paidDate,
         paidAmount:      data.paidAmount,
         paymentMethod:   data.paymentMethod,
-        bankAccount:     data.bankAccount || undefined,
-        referenceNumber: data.referenceNumber || undefined,
+        bankId:          data.bankId || undefined,
+        receiptNumber:   data.receiptNumber || undefined,
         notes:           data.notes || undefined,
       }),
     onSuccess: (payment) => {
@@ -107,7 +126,11 @@ export function PaymentCreateClient() {
         />
       </div>
 
-      <div className="flex-1 overflow-y-auto page-container pt-6">
+      <DocumentWorkspace
+        label="Payment"
+        preview={<FinanceDocumentPreview document={previewDoc} />}
+        editor={
+      <div className="flex-1 min-w-0 overflow-y-auto page-container pt-6">
 
         {/* Invoice pre-fill banner */}
         {invoice && (
@@ -122,7 +145,7 @@ export function PaymentCreateClient() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit(onSubmit)} noValidate>
+        <form data-sync="payment" onSubmit={handleSubmit(onSubmit)} noValidate>
           <FormSection title="Payment Details" columns={2}>
             {/* invoiceId — prefilled, read-only, not typed by the user */}
             <FormField label="Invoice" required className="col-span-2">
@@ -158,11 +181,16 @@ export function PaymentCreateClient() {
             </FormField>
 
             <FormField label="Bank Account" hint="Receiving bank account for this payment">
-              <Input error={!!errors.bankAccount} {...register('bankAccount')} />
+              <BankSelector
+                value={form.watch('bankId')}
+                onChange={(val) => setValue('bankId', val)}
+                currency={invoice?.currency}
+                error={!!errors.bankId}
+              />
             </FormField>
 
             <FormField label="Reference / Transaction Number" className="col-span-2" hint="Bank transfer reference or cheque number">
-              <Input placeholder="e.g. TRF-20250115-001" {...register('referenceNumber')} />
+              <Input placeholder="e.g. TRF-20250115-001" {...register('receiptNumber')} />
             </FormField>
 
             <FormField label="Notes" className="col-span-2" error={errors.notes?.message}>
@@ -173,6 +201,8 @@ export function PaymentCreateClient() {
           <div className="h-20" />
         </form>
       </div>
+        }
+      />
 
       {/* Sticky footer */}
       <div

@@ -8,10 +8,10 @@ const STATUS_CONFIG: Record<RfiStatus, {
   border: string
   dot:    string
 }> = {
-  DRAFT:           { label: 'Draft',           bg: '#f0f4f7', text: '#3a5068', border: '#b5cede', dot: '#7a8fa3' },
-  WAITING_FINANCE: { label: 'Waiting Finance', bg: '#fdf7ed', text: '#7a5000', border: '#f0cd7a', dot: '#e0a020' },
-  PROCESSED:       { label: 'Processed',       bg: '#eaf6f0', text: '#1a5c38', border: '#96d6b4', dot: '#1a5c38' },
-  CANCELLED:       { label: 'Cancelled',       bg: '#fdf2e8', text: '#7a3800', border: '#f0b87a', dot: '#d46e20' },
+  DRAFT:                   { label: 'Draft',                   bg: '#f0f4f7', text: '#3a5068', border: '#b5cede', dot: '#7a8fa3' },
+  RFI_SUBMITTED:           { label: 'Submitted',               bg: '#fdf7ed', text: '#7a5000', border: '#f0cd7a', dot: '#e0a020' },
+  RETURNED_TO_TECHNICAL:   { label: 'Returned to Technical',   bg: '#fdf2e8', text: '#7a3800', border: '#f0b87a', dot: '#d46e20' },
+  READY_FOR_INVOICE:       { label: 'Ready for Invoice',       bg: '#eaf6f0', text: '#1a5c38', border: '#96d6b4', dot: '#1a5c38' },
 }
 
 interface RfiStatusBadgeProps {

@@ -106,8 +106,8 @@ export function getDemoOverview(now: Date = new Date()): DemoOverview {
     .sort((a, b) => a.daysLeft - b.daysLeft)
 
   const finance: FinanceSummary = {
-    unpaidInvoices:      ds.invoices.filter((i) => i.remainingAmount > 0).length,
-    unpaidTotal:         ds.invoices.reduce((s, i) => s + i.remainingAmount, 0),
+    unpaidInvoices:      0, // Invoice module is production-integrated, not demo
+    unpaidTotal:         0,
     overduePayments:     overdueItems.length,
     overdueTotal:        overdueItems.reduce((s, i) => s + i.amount, 0),
     upcomingDue7d:       upcomingPayments.length,
@@ -135,14 +135,14 @@ export function getDemoOverview(now: Date = new Date()): DemoOverview {
     },
     {
       key: 'RFI', label: 'Request For Invoice', href: ROUTES.rfi.list,
-      inProgress: ds.rfis.filter((r) => r.status === 'DRAFT' || r.status === 'WAITING_FINANCE').length,
-      completed:  ds.rfis.filter((r) => r.status === 'PROCESSED').length,
+      inProgress: ds.rfis.filter((r) => r.status === 'DRAFT' || r.status === 'RFI_SUBMITTED').length,
+      completed:  ds.rfis.filter((r) => r.status === 'READY_FOR_INVOICE').length,
       attention:  ds.rfis.filter((r) => r.status === 'DRAFT').length,                      // still a draft
     },
     {
       key: 'INVOICE', label: 'Invoice', href: ROUTES.invoice.list,
-      inProgress: finance.unpaidInvoices,
-      completed:  ds.invoices.filter((i) => i.remainingAmount === 0).length,
+      inProgress: 0, // Invoice module is production-integrated, not demo
+      completed:  0,
       attention:  overduePayments.length,                                                  // overdue
     },
     {
@@ -165,20 +165,21 @@ export function getDemoOverview(now: Date = new Date()): DemoOverview {
     })
   })
   ds.rfis.forEach((r) => events.push({
-    id: `act-${r.id}`, kind: 'rfi', docNumber: r.id,
+    id: `act-${r.id}`, kind: 'rfi', docNumber: r.requestNumber,
     timestamp: r.submittedAt ?? r.createdAt,
     title: r.submittedAt ? 'RFI submitted' : 'RFI drafted',
-    description: `${r.insured} — policy ${r.policyNumber}`, actor: r.requestedBy,
+    description: `${r.clientName} — policy ${r.policyNumber}`, actor: 'Technical Team',
   }))
   ds.vouchers.forEach((v) => events.push({
     id: `act-${v.id}`, kind: 'voucher', docNumber: v.docNumber, timestamp: v.updatedAt,
     title: v.status === 'CLOSED' ? 'Voucher issued' : 'Voucher awaiting approval',
     description: `${v.insuredName} — ${v.rfiNumber}`, actor: v.processedBy ?? v.createdBy,
   }))
-  ds.invoices.forEach((i) => events.push({
-    id: `act-${i.id}`, kind: 'invoice', docNumber: i.docNumber, timestamp: i.issueDate,
-    title: 'Invoice issued', description: `${i.insuredName} — ${i.voucherInvoiceNumber}`, actor: i.createdBy,
-  }))
+  // Invoice module is production-integrated, not demo — skip invoice activity
+  // ds.invoices.forEach((i) => events.push({
+  //   id: `act-${i.id}`, kind: 'invoice', docNumber: i.docNumber, timestamp: i.issueDate,
+  //   title: 'Invoice issued', description: `${i.insuredName} — ${i.voucherInvoiceNumber}`, actor: i.createdBy,
+  // }))
   ds.payments.forEach((p) => {
     p.activity.forEach((a) => events.push({
       id: `act-${a.id}`,
@@ -196,11 +197,11 @@ export function getDemoOverview(now: Date = new Date()): DemoOverview {
     })
   })
   ds.outgoing.forEach((o) => events.push({
-    id: `act-${o.id}`, kind: 'payment', docNumber: o.docNumber, timestamp: o.paymentDate,
-    title: 'Insurer payment recorded', description: `${o.insuranceCompanyName} — ${o.invoiceNumber}`, actor: o.createdBy,
+    id: `act-${o.id}`, kind: 'payment', docNumber: o.docNumber, timestamp: new Date().toISOString(),
+    title: 'Insurer payment recorded', description: `${o.insurer} — ${o.amount}`, actor: 'demo-user',
   }))
   ds.shipments.forEach((s) => events.push({
-    id: `act-${s.id}`, kind: 'payment', docNumber: s.docNumber, timestamp: s.shippingDate,
+    id: `act-${s.id}`, kind: 'payment', docNumber: s.docNumber, timestamp: s.shipmentDate ?? s.createdAt,
     title: 'Policy documents dispatched', description: `${s.courier} — ${s.invoiceNumber}`, actor: 'Finance Team',
   }))
 

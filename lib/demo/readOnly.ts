@@ -48,7 +48,8 @@ export const DEMO_READ_ONLY_PATH_PREFIXES: readonly string[] = [
  * module is added.
  */
 export const DEMO_READ_ONLY_API_PREFIXES: readonly string[] = [
-  '/api/v1/',     // policies, request-for-invoices
+  '/api/v1/',     // request-for-invoices (legacy contract)
+  '/policies',    // policies (real backend contract; placement / issue-policy live under /quotations/:id/…)
   '/finance/',    // /finance/ar/payments, /finance/ap/payments
   '/vouchers',
   '/invoices',

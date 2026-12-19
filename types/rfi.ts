@@ -1,77 +1,85 @@
 /**
  * Frontend Request For Invoice (RFI) types.
- * Mirrors the latest RFI API Specification.
+ * Matches actual backend implementation.
  */
 
 import type { PolicyParticipant } from './policy'
 
-// ─── Status ────────────────────────────────────────────────────────
-export type RfiStatus = 'DRAFT' | 'WAITING_FINANCE' | 'PROCESSED' | 'CANCELLED'
+// ─── Status ───────────────────────────────────────────────────────
+export type RfiStatus = 'DRAFT' | 'RFI_SUBMITTED' | 'RETURNED_TO_TECHNICAL' | 'READY_FOR_INVOICE'
 
-// ─── Checklist item (dynamic shape — forward-compatible with a
-// future per-Insurance-Type template even though today's backend
-// returns a fixed set of fields; see types/backend/rfi.ts) ────────
+export type RfiDocumentType = 'POLICY_DOCUMENT' | 'SIGNED_QS' | 'CN_DN' | 'RENEWAL_ATTACHMENT' | 'OTHER'
+
+// ─── Checklist item ───────────────────────────────────────────────
 export interface RfiChecklistItem {
-  key:         string
-  label:       string
-  isRequired:  boolean
-  isCompleted: boolean
+  documentType: RfiDocumentType
+  required:     boolean
+  uploaded:     boolean
 }
 
-// ─── Attachment ────────────────────────────────────────────────────
-export interface RfiAttachment {
-  id:         string
-  fileName:   string
-  fileUrl:    string
-  uploadedBy: string
-  uploadedAt: string
-}
-
-// ─── List item (table row) ────────────────────────────────────────
-export interface RfiListItem {
-  id:               string
-  policyId:         string
-  policyNumber?:    string
-  quotationNumber?: string
-  insured?:         string
-  status:           RfiStatus
-  requestedBy:      string
-  submittedAt?:     string
-  createdAt:        string
-  updatedAt:        string
-}
-
-// ─── Full document ────────────────────────────────────────────────
-export interface RfiDocument extends RfiListItem {
-  leader:      PolicyParticipant | null
-  members:     PolicyParticipant[]
-  totalShare:  number
-  checklist:   RfiChecklistItem[]
-  attachments: RfiAttachment[]
-}
-
-// ─── Create / update payloads ─────────────────────────────────────
-export interface CreateRfiPayload {
-  policyId: string
-}
-
-export type UpdateRfiPayload = Partial<CreateRfiPayload>
-
-// ─── Checklist update payload — keyed by item.key ─────────────────
-export type UpdateChecklistPayload = Record<string, boolean>
-
-// ─── History ───────────────────────────────────────────────────────
-export interface RfiHistoryEvent {
+// ─── Document ─────────────────────────────────────────────────────
+export interface RfiDocument {
   id:           string
-  action:       string
-  description?: string
-  performedBy:  string
+  documentType: RfiDocumentType
+  fileName:     string
+  url:          string
+  mimeType:     string
+  fileSize:     number
+  uploadedById: string
   createdAt:    string
+  updatedAt:    string
 }
 
-// ─── Filters ───────────────────────────────────────────────────────
+// ─── Review (Finance actions) ─────────────────────────────────────
+export interface RfiReview {
+  id:        string
+  action:    'APPROVED' | 'RETURNED'
+  notes:     string | null
+  createdAt: string
+}
+
+// ─── List item ────────────────────────────────────────────────────
+export interface RfiListItem {
+  id:              string
+  requestNumber:   string
+  policyId:        string
+  status:          RfiStatus
+  notes:           string | null
+  submittedAt:     string | null
+  createdAt:       string
+  updatedAt:       string
+  policyNumber:    string
+  quotationNumber: string
+  clientName:      string
+  insuranceType:   string
+}
+
+// ─── Detail ───────────────────────────────────────────────────────
+export interface RfiDetail extends RfiListItem {
+  documents: RfiDocument[]
+  reviews:   RfiReview[]
+  checklist: RfiChecklistItem[]
+}
+
+// ─── Mutations ────────────────────────────────────────────────────
+
+export interface CreateRfiPayload {
+  notes?: string
+}
+
+export interface UpdateRfiPayload {
+  notes?: string | null
+}
+
+export interface ApproveRfiPayload {
+  notes?: string
+}
+
+export interface ReturnRfiPayload {
+  notes: string
+}
+
 export interface RfiFilters {
-  search?:        string
-  status?:        RfiStatus
-  insuranceType?: string
+  status?:   RfiStatus
+  policyId?: string
 }
