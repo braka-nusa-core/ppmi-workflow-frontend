@@ -11,6 +11,7 @@ function StatusBadge({ status }: { status: PaymentStatus }) {
     PARTIAL: 'bg-[#fffbe6] text-[#714718] border-[#edf1f5]',
     PAID:    'bg-[#f0fdf4] text-[#1a5c38] border-[#edf1f5]',
     OVERDUE: 'bg-[#fff5f5] text-[#8c1f1f] border-[#edf1f5]',
+    REFUNDED: 'bg-[#f1f3f5] text-[#4a5a6a] border-[#edf1f5]',
   }[status]
 
   const labels = {
@@ -18,6 +19,7 @@ function StatusBadge({ status }: { status: PaymentStatus }) {
     PARTIAL: 'Partial',
     PAID:    'Paid',
     OVERDUE: 'Overdue',
+    REFUNDED: 'Refunded',
   }[status]
 
   const icon = {
@@ -25,6 +27,7 @@ function StatusBadge({ status }: { status: PaymentStatus }) {
     PARTIAL: <Clock size={10} />,
     PAID:    <Building2 size={10} />,
     OVERDUE: <AlertCircle size={10} />,
+    REFUNDED: <Receipt size={10} />,
   }[status]
 
   return (

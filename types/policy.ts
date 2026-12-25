@@ -125,4 +125,6 @@ export interface PolicyFilters {
   search?:        string
   status?:        PolicyStatus
   insuranceType?: string
+  /** GET /policies?quotationId= — the policy issued for one quotation. */
+  quotationId?:   string
 }

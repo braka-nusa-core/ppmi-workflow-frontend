@@ -3,10 +3,11 @@
  * shapes (types/shipment.ts). Pure functions; no I/O.
  */
 import type {
-  ShipmentAttachment, ShipmentDocument, ShipmentListItem,
+  ShipmentAttachment, ShipmentDocument, ShipmentListItem, ShipmentInvoiceRef,
   CreateShipmentPayload, UpdateShipmentPayload, DeliverShipmentPayload,
 } from '@/types/shipment'
 import type {
+  BackendShipmentInvoiceRef,
   BackendShipmentDetail, BackendShipmentDocumentItem, BackendShipmentListItem,
   BackendCreateShipmentPayload, BackendUpdateShipmentPayload, BackendDeliverShipmentPayload,
 } from '@/types/backend/shipment'
@@ -32,12 +33,19 @@ export function mapShipmentAttachment(d: BackendShipmentDocumentItem): ShipmentA
   }
 }
 
+function mapInvoiceRefs(s: { invoices?: BackendShipmentInvoiceRef[]; invoice?: { id: string; invoiceNumber: string; status?: string } | null }): ShipmentInvoiceRef[] {
+  const refs = s.invoices?.length ? s.invoices : s.invoice ? [s.invoice] : []
+  return refs.map((i) => ({ id: i.id, invoiceNumber: i.invoiceNumber, status: opt(i.status), vesselName: opt((i as BackendShipmentInvoiceRef).vesselName) }))
+}
+
 export function mapShipmentListItem(s: BackendShipmentListItem): ShipmentListItem {
+  const invoices = mapInvoiceRefs(s)
   return {
     id:             s.id,
     docNumber:      s.id,
-    invoiceId:      s.invoiceId,
-    invoiceNumber:  s.invoice?.invoiceNumber ?? s.invoiceId,
+    invoiceId:      invoices[0]?.id ?? '',
+    invoiceNumber:  invoices[0]?.invoiceNumber ?? '—',
+    invoices,
     courier:        opt(s.courier),
     trackingNumber: opt(s.trackingNumber),
     shipmentDate:   opt(s.shipmentDate),
@@ -51,15 +59,18 @@ export function mapShipmentListItem(s: BackendShipmentListItem): ShipmentListIte
 export function mapShipmentDetail(s: BackendShipmentDetail): ShipmentDocument {
   return {
     ...mapShipmentListItem(s),
-    notes:         opt(s.notes),
-    invoiceStatus: s.invoice && 'status' in s.invoice ? s.invoice.status : undefined,
-    documents:     (s.documents ?? []).map(mapShipmentAttachment),
-    updatedAt:     s.updatedAt,
+    notes:              opt(s.notes),
+    receiverAddress:    opt(s.receiverAddress),
+    invoiceStatus:      s.invoices?.[0]?.status ?? (s.invoice && 'status' in s.invoice ? s.invoice.status : undefined),
+    documents:          (s.documents ?? []).map(mapShipmentAttachment),
+    checklist:          s.checklist ?? [],
+    isDocumentComplete: s.isDocumentComplete ?? false,
+    updatedAt:          s.updatedAt,
   }
 }
 
 /** Create: empty fields are simply not sent (backend text fields must be non-empty). */
-export function mapCreateShipmentPayload(p: CreateShipmentPayload): BackendCreateShipmentPayload {
+export function mapCreateShipmentPayload(p: Omit<CreateShipmentPayload, 'invoiceIds'>): BackendCreateShipmentPayload {
   const out: BackendCreateShipmentPayload = {}
   if (p.courier?.trim())        out.courier = p.courier.trim()
   if (p.trackingNumber?.trim()) out.trackingNumber = p.trackingNumber.trim()

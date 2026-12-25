@@ -1,188 +1,155 @@
 /**
- * Incoming Payment adapters — map raw backend Payment records to
- * frontend PaymentListItem/PaymentDocument shapes, and map frontend
- * create payloads to BackendCreatePaymentPayload.
- *
- * Backend contract (Phase 4):
- * - GET /invoices/:invoiceId/incoming-payments → { summary, payments }
- * - POST /invoices/:invoiceId/incoming-payments
- * - PATCH /incoming-payments/:id
- * - DELETE /incoming-payments/:id
- * - POST /incoming-payments/:id/proof
- * - POST /incoming-payments/:id/refund
- *
- * Origin: invoiceId. Status: UNPAID → PARTIAL → PAID (system-computed).
+ * Incoming Payment (AR) adapters — raw backend rows (after `unwrap`: `_id` → `id`, Decimal → string) to the
+ * frontend PaymentListItem / PaymentDocument, and frontend payloads to backend DTOs (payments.validation.ts).
+ * Amounts are NEVER rounded: payloads carry a 2-decimal string (lib/money.ts) or are refused.
  */
-
-import type { PaymentListItem, PaymentDocument, PaymentFilters, PaymentBalanceSummary } from '@/types/payment'
 import type {
-  BackendPaymentItem,
-  BackendPaymentStatus,
-  BackendCreatePaymentPayload,
-  BackendUpdatePaymentPayload,
-  BackendPaymentQueryParams,
+  PaymentListItem, PaymentDocument, PaymentFilters, PaymentBalanceSummary, PaymentPendingApproval, PaymentStatus,
+} from '@/types/payment'
+import type {
+  BackendIncomingPayment, BackendPaymentListData, BackendPendingApproval,
+  BackendCreatePaymentPayload, BackendUpdatePaymentPayload, BackendVerifyPaymentPayload,
 } from '@/types/backend/payment'
+import { moneyToNumber, toMoneyString } from '@/lib/money'
 
-// ─── Helpers ──────────────────────────────────────────────────────
-function toISO(v: string | Date | null | undefined): string {
-  if (!v) return ''
-  if (v instanceof Date) return v.toISOString()
-  return v
+export interface InvoiceContext { invoiceNumber?: string; currency?: string; status?: string }
+
+function toISO(v: string | null | undefined): string { return v ?? '' }
+function currencyOf(v: string | null | undefined): 'IDR' | 'USD' { return v === 'USD' ? 'USD' : 'IDR' }
+export function dateInputToISO(d: string | undefined | null): string | undefined {
+  if (!d) return undefined
+  return d.includes('T') ? d : `${d}T00:00:00.000Z`
 }
 
-function dateInputToISO(dateStr: string | undefined | null): string | undefined {
-  if (!dateStr) return undefined
-  if (dateStr.includes('T')) return dateStr
-  return `${dateStr}T00:00:00.000Z`
+export function mapPendingApproval(p: BackendPendingApproval | null | undefined): PaymentPendingApproval | undefined {
+  if (!p) return undefined
+  return {
+    id: p.id, action: p.action, reason: p.reason, requestedById: p.requestedById,
+    requestedByName: p.requestedBy?.fullname, createdAt: toISO(p.createdAt),
+  }
 }
 
-// ════════════════════════════════════════════════════════════════
-// RESPONSE ADAPTERS  (backend → frontend)
-// ════════════════════════════════════════════════════════════════
+/** Invoice-level balance status → the PaymentStatus union (PARTIALLY_PAID → PARTIAL). */
+export function mapBalanceStatus(status: string | undefined): PaymentStatus {
+  if (status === 'PAID') return 'PAID'
+  if (status === 'PARTIALLY_PAID' || status === 'PARTIAL') return 'PARTIAL'
+  return 'UNPAID'
+}
 
-export function mapPaymentListItem(item: BackendPaymentItem): PaymentListItem {
+export function mapBalanceSummary(summary: BackendPaymentListData['summary']): PaymentBalanceSummary {
+  return {
+    balanceDue: moneyToNumber(summary.balanceDue),
+    paid:       moneyToNumber(summary.paid),
+    remaining:  moneyToNumber(summary.remaining),
+    status:     mapBalanceStatus(summary.status),
+  }
+}
+
+export function mapPaymentListItem(
+  item: BackendIncomingPayment, summary?: BackendPaymentListData['summary'], ctx: InvoiceContext = {},
+): PaymentListItem {
   return {
     id:                 item.id,
     docNumber:          item.receiptNumber ?? item.id,
     division:           'PI',
     invoiceId:          item.invoiceId,
-    invoiceNumber:      item.invoiceId,
+    invoiceNumber:      ctx.invoiceNumber ?? item.invoice?.invoiceNumber ?? '—',
     insuredName:        '—',
-    currency:           'IDR',
-    totalAmount:        0,
-    paidAmount:         Number(item.amount),
-    remainingAmount:    0,
+    currency:           currencyOf(item.currency ?? item.invoice?.currency ?? ctx.currency),
+    totalAmount:        moneyToNumber(summary?.balanceDue),
+    paidAmount:         moneyToNumber(item.amount),
+    remainingAmount:    moneyToNumber(summary?.remaining),
     dueDate:            '',
-    paymentStatus:      item.status as PaymentListItem['paymentStatus'],
-    verificationStatus: 'UNVERIFIED',
+    paymentStatus:      item.status,
+    verificationStatus: item.verificationStatus,
     isInstallment:      false,
     hasShipment:        false,
     createdAt:          toISO(item.createdAt),
+    pendingApproval:    mapPendingApproval(item.pendingApproval),
   }
 }
 
-export function mapPaymentDetail(item: BackendPaymentItem): PaymentDocument {
+export function mapPaymentDetail(item: BackendIncomingPayment): PaymentDocument {
+  const amount = moneyToNumber(item.amount)
   return {
     id:                  item.id,
     docNumber:           item.receiptNumber ?? item.id,
     division:            'PI',
-    paymentStatus:       item.status as PaymentDocument['paymentStatus'],
-    verificationStatus:  'UNVERIFIED',
-
+    paymentStatus:       item.status,
+    verificationStatus:  item.verificationStatus,
     invoiceId:           item.invoiceId,
-    invoiceNumber:       item.invoiceId,
-
+    invoiceNumber:       item.invoice?.invoiceNumber ?? '—',
     insuredName:         '—',
-    currency:            'IDR',
-
+    currency:            currencyOf(item.currency ?? item.invoice?.currency),
     totalAmount:         0,
-    paidAmount:          Number(item.amount),
+    paidAmount:          amount,
     remainingAmount:     0,
-
     dueDate:             '',
     paidDate:            toISO(item.paymentDate) || undefined,
-
     isInstallment:       false,
     installments:        [],
-
     lastPaymentDate:     toISO(item.paymentDate) || undefined,
-    lastPaymentAmount:   Number(item.amount),
-    lastPaymentMethod:   item.paymentMethod as PaymentDocument['lastPaymentMethod'],
-    lastReferenceNumber: item.receiptNumber,
-
+    lastPaymentAmount:   amount,
+    lastPaymentMethod:   (item.paymentMethod ?? undefined) as PaymentDocument['lastPaymentMethod'],
+    lastReferenceNumber: item.receiptNumber ?? undefined,
     internalNotes:       item.notes ?? undefined,
-
-    createdBy:           item.createdBy,
+    createdBy:           item.recordedById ?? '',
     createdAt:           toISO(item.createdAt),
     updatedAt:           toISO(item.updatedAt),
     activity:            [],
+    receiptNumber:       item.receiptNumber ?? undefined,
+    bankName:            item.bank?.name ?? undefined,
+    proofUrl:            item.proofOfPaymentUrl ?? undefined,
+    amountInWords:       item.amountInWords ?? undefined,
+    verifiedByName:      item.verifiedBy?.fullname ?? undefined,
+    verifiedAt:          item.verifiedAt ?? undefined,
+    verificationNotes:   item.verificationNotes ?? undefined,
+    pendingApproval:     mapPendingApproval(item.pendingApproval),
   }
 }
 
-export function mapBalanceSummary(summary: {
-  balanceDue: number
-  paid: number
-  remaining: number
-  status: BackendPaymentStatus
-}): PaymentBalanceSummary {
-  return {
-    balanceDue:   Number(summary.balanceDue),
-    paid:         Number(summary.paid),
-    remaining:    Number(summary.remaining),
-    status:       summary.status,
-  }
-}
-
-// ════════════════════════════════════════════════════════════════
-// REQUEST ADAPTERS  (frontend → backend)
-// ════════════════════════════════════════════════════════════════
-
-export function mapCreatePaymentPayload(payload: {
-  paidDate:        string
-  paidAmount:      number
-  paymentMethod:   string
-  bankId?:         string
-  receiptNumber?:  string
-  notes?:          string
+// ── requests ─────────────────────────────────────────────────────
+export function mapCreatePaymentPayload(p: {
+  paidDate: string; paidAmount: number; paymentMethod: string; bankId?: string; receiptNumber?: string; notes?: string
 }): BackendCreatePaymentPayload {
   return {
-    paymentDate:      dateInputToISO(payload.paidDate) ?? payload.paidDate,
-    amount:           Math.round(payload.paidAmount),
-    paymentMethod:    payload.paymentMethod,
-    bankId:           payload.bankId,
-    receiptNumber:    payload.receiptNumber,
-    notes:            payload.notes,
+    paymentDate:   dateInputToISO(p.paidDate) ?? p.paidDate,
+    amount:        toMoneyString(p.paidAmount),
+    paymentMethod: p.paymentMethod || undefined,
+    bankId:        p.bankId || undefined,
+    receiptNumber: p.receiptNumber?.trim() || undefined, // empty → backend generates NNN/{KODE}-PPMI/{ROMAWI}/{TAHUN}
+    notes:         p.notes?.trim() || undefined,
   }
 }
 
-export function mapUpdatePaymentPayload(payload: {
-  paidAmount?:      number
-  paidDate?:        string
-  paymentMethod?:   string
-  bankId?:          string
-  receiptNumber?:   string
-  notes?:           string
+export function mapUpdatePaymentPayload(p: {
+  paidAmount?: number; paidDate?: string; paymentMethod?: string; bankId?: string; receiptNumber?: string; notes?: string
 }): BackendUpdatePaymentPayload {
-  const result: BackendUpdatePaymentPayload = {}
-  if (payload.paidAmount != null) result.amount        = Math.round(payload.paidAmount)
-  if (payload.paidDate)           result.paymentDate   = dateInputToISO(payload.paidDate)
-  if (payload.paymentMethod)      result.paymentMethod = payload.paymentMethod
-  if (payload.bankId !== undefined) result.bankId      = payload.bankId || null
-  if (payload.receiptNumber !== undefined) result.receiptNumber = payload.receiptNumber || null
-  if (payload.notes !== undefined) result.notes        = payload.notes || null
-  return result
+  const r: BackendUpdatePaymentPayload = {}
+  if (p.paidAmount != null)         r.amount        = toMoneyString(p.paidAmount)
+  if (p.paidDate)                   r.paymentDate   = dateInputToISO(p.paidDate)
+  if (p.paymentMethod)              r.paymentMethod = p.paymentMethod
+  if (p.bankId !== undefined)       r.bankId        = p.bankId || null
+  if (p.receiptNumber !== undefined) r.receiptNumber = p.receiptNumber || null
+  if (p.notes !== undefined)        r.notes         = p.notes || null
+  return r
 }
 
-export function mapPaymentQueryParams(
-  filters: PaymentFilters & { page?: number }
-): BackendPaymentQueryParams {
-  const params: BackendPaymentQueryParams = {}
-  if (filters.search) params.search = filters.search
-  if (filters.page)   params.page   = String(filters.page)
-
-  if (filters.paymentStatus) {
-    const s = filters.paymentStatus
-    if (s === 'PAID')                       params.status = 'PAID'
-    else if (s === 'PARTIAL')               params.status = 'PARTIAL'
-    else if (s === 'UNPAID' || s === 'OVERDUE') params.status = 'UNPAID'
-  }
-
-  return params
+/** refund / delete: a non-blank reason (max 2000) is required by the backend. */
+export function requireReason(reason: string): string {
+  const r = reason.trim()
+  if (!r) throw new Error('A reason is required')
+  if (r.length > 2000) throw new Error('The reason is too long (max 2000 characters)')
+  return r
 }
 
-// ─── Pagination adapter ───────────────────────────────────────────
-export function mapPaymentListPagination(
-  items: PaymentListItem[],
-  pagination: { page: number; limit: number; total: number; totalPages: number }
-) {
-  return {
-    success: true,
-    data:    items,
-    pagination: {
-      page:       pagination.page,
-      pageSize:   pagination.limit,
-      total:      pagination.total,
-      totalPages: pagination.totalPages,
-    },
-  }
+export function mapVerifyPayload(status: 'VERIFIED' | 'REJECTED', notes?: string): BackendVerifyPaymentPayload {
+  const n = notes?.trim()
+  if (status === 'REJECTED' && !n) throw new Error('Notes are required when rejecting a payment')
+  return { status, ...(n ? { notes: n } : {}) }
+}
+
+export function mapPaymentQueryParams(_filters: PaymentFilters & { page?: number } = {}): Record<string, never> {
+  // GET /invoices/:id/incoming-payments takes no query parameters (it returns every payment of the invoice).
+  return {}
 }

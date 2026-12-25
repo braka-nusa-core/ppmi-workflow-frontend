@@ -347,3 +347,12 @@
    Cargo document preview. The same files are embedded by the Cargo PDF renderer. */
 @font-face { font-family: 'Carlito'; src: url('/pdf-assets/fonts/Carlito-Regular.ttf') format('truetype'); font-weight: 400; font-style: normal; font-display: swap; }
 @font-face { font-family: 'Carlito'; src: url('/pdf-assets/fonts/Carlito-Bold.ttf') format('truetype'); font-weight: 700; font-style: normal; font-display: swap; }
+
+/* ── Print: only the finance paper (.print-sheet) is printed — never the dashboard chrome ───────── */
+.print-sheet { display: none; }
+@media print {
+  @page { size: A4; margin: 12mm; }
+  body * { visibility: hidden !important; }
+  .print-sheet, .print-sheet * { visibility: visible !important; }
+  .print-sheet { display: block !important; position: absolute; left: 0; top: 0; width: 100%; background: #fff; }
+}

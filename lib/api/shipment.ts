@@ -1,5 +1,6 @@
 import { get, post, patch, del } from '@/lib/api/client'
 import { unwrap, type WireEnvelope } from '@/lib/api/envelope'
+import { isShipmentDocumentType, type ShipmentDocumentType } from '@/lib/shipmentDocuments'
 import type { PaginatedResponse } from '@/types/api'
 import type {
   ShipmentDocument, ShipmentListItem, CreateShipmentPayload, UpdateShipmentPayload,
@@ -19,6 +20,8 @@ import {
  * Mutations other than create/documents return the bare row (no documents/invoice),
  * so callers invalidate and refetch the detail.
  */
+
+const MULTIPART = { headers: { 'Content-Type': 'multipart/form-data' } }
 
 // ─── List ─────────────────────────────────────────────────────────
 /** GET /shipments — server-side status / invoiceId filter and pagination only (no search, no sort). */
@@ -57,10 +60,26 @@ export async function fetchShipmentDetail(id: string): Promise<ShipmentDocument>
 }
 
 // ─── Create ───────────────────────────────────────────────────────
-/** POST /invoices/:invoiceId/shipments → created with status SHIPPED */
-export async function createShipment(invoiceId: string, payload: CreateShipmentPayload): Promise<{ id: string }> {
-  const res = await post<WireEnvelope>(`/invoices/${invoiceId}/shipments`, mapCreateShipmentPayload(payload))
+/** POST /shipments { invoiceIds, … } → one shipment for one or more invoices, created with status SHIPPED. */
+export async function createShipment(payload: CreateShipmentPayload): Promise<{ id: string }> {
+  const { invoiceIds, ...rest } = payload
+  const ids = [...new Set(invoiceIds.map((i) => i.trim()).filter(Boolean))]
+  if (ids.length === 0) throw new Error('Select at least one invoice')
+  const res = await post<WireEnvelope>('/shipments', { invoiceIds: ids, ...mapCreateShipmentPayload(rest) })
   return { id: unwrap<BackendShipmentRow>(res).id }
+}
+
+// ─── Invoices of a shipment (not allowed once COMPLETED; a shipment keeps at least one) ───
+/** POST /shipments/:id/invoices { invoiceIds } */
+export async function addShipmentInvoices(id: string, invoiceIds: string[]): Promise<void> {
+  const ids = [...new Set(invoiceIds.filter(Boolean))]
+  if (ids.length === 0) throw new Error('Select at least one invoice')
+  await post<WireEnvelope>(`/shipments/${id}/invoices`, { invoiceIds: ids })
+}
+
+/** DELETE /shipments/:id/invoices/:invoiceId */
+export async function removeShipmentInvoice(id: string, invoiceId: string): Promise<void> {
+  await del<WireEnvelope>(`/shipments/${id}/invoices/${invoiceId}`)
 }
 
 // ─── Update ───────────────────────────────────────────────────────
@@ -77,19 +96,24 @@ export async function deliverShipment(id: string, payload: DeliverShipmentPayloa
   return { id: unwrap<BackendShipmentRow>(res).id }
 }
 
-/** POST /shipments/:id/complete — DELIVERED → COMPLETED (backend checks paid invoice + paid underwriters) */
+/**
+ * POST /shipments/:id/complete — DELIVERED → COMPLETED. Needs every invoice PAID, every policy participant's outgoing payment
+ * FULLY_PAID and the required documents. On failure the backend returns ONE message listing all problems
+ * ("Shipment cannot be completed: a; b"): use parseCompletionProblems (lib/shipmentDocuments.ts) to show each of them.
+ */
 export async function completeShipment(id: string): Promise<{ id: string }> {
   const res = await post<WireEnvelope>(`/shipments/${id}/complete`)
   return { id: unwrap<BackendShipmentRow>(res).id }
 }
 
 // ─── Documents ────────────────────────────────────────────────────
-/** POST /shipments/:id/documents (multipart: file + documentType) */
-export async function uploadShipmentDocument(id: string, documentType: string, file: File): Promise<ShipmentAttachment> {
+/** POST /shipments/:id/documents (multipart: file + documentType ∈ RFI|CN_DN|COVER_NOTE|POLICY|INVOICE|OTHER). Locked after COMPLETED. */
+export async function uploadShipmentDocument(id: string, documentType: ShipmentDocumentType, file: File): Promise<ShipmentAttachment> {
+  if (!isShipmentDocumentType(documentType)) throw new Error('Select a document type')
   const formData = new FormData()
   formData.append('documentType', documentType)
   formData.append('file', file)
-  const res = await post<WireEnvelope>(`/shipments/${id}/documents`, formData)
+  const res = await post<WireEnvelope>(`/shipments/${id}/documents`, formData, MULTIPART)
   return mapShipmentAttachment(unwrap<BackendShipmentDocumentItem>(res))
 }
 

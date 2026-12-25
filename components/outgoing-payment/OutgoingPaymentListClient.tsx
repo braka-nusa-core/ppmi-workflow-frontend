@@ -200,7 +200,7 @@ function ParticipantCard({
             )}
 
             <div className="flex gap-2">
-              <Button className="flex-1" onClick={() => router.push(ROUTES.outgoingPayment.detail(payment.id))}>
+              <Button className="flex-1" onClick={() => router.push(ROUTES.outgoingPayment.detail(payment.id, policyId))}>
                 View Details
               </Button>
             </div>

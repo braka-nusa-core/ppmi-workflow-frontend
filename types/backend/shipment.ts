@@ -23,7 +23,7 @@ export type BackendShipmentStatus = 'SHIPPED' | 'DELIVERED' | 'COMPLETED'
 
 export interface BackendShipmentDocumentItem {
   id:           string
-  shipmentId:   string
+  shipmentId?:  string
   documentType: string | null
   fileName:     string | null
   url:          string | null
@@ -31,23 +31,32 @@ export interface BackendShipmentDocumentItem {
   updatedAt:    string
 }
 
-export interface BackendShipmentRow {
-  id:             string
-  invoiceId:      string
-  courier:        string | null
-  trackingNumber: string | null
-  shipmentDate:   string | null
-  receiver:       string | null
-  receivedDate:   string | null
-  notes:          string | null
-  status:         BackendShipmentStatus
-  createdAt:      string
-  updatedAt:      string
+export interface BackendShipmentInvoiceRef {
+  id:            string
+  invoiceNumber: string
+  status?:       string
+  vesselName?:   string | null
 }
 
-/** List item: row + { invoice: { id, invoiceNumber } }. */
+/** Prisma Shipment row — it has NO invoiceId column; invoices come through the ShipmentInvoice link. */
+export interface BackendShipmentRow {
+  id:              string
+  courier:         string | null
+  trackingNumber:  string | null
+  shipmentDate:    string | null
+  receiver:        string | null
+  receiverAddress: string | null
+  receivedDate:    string | null
+  notes:           string | null
+  status:          BackendShipmentStatus
+  createdAt:       string
+  updatedAt:       string
+}
+
 export interface BackendShipmentListItem extends BackendShipmentRow {
-  invoice?: { id: string; invoiceNumber: string } | null
+  invoices?: BackendShipmentInvoiceRef[]
+  /** The first linked invoice, kept for older clients. */
+  invoice?:  { id: string; invoiceNumber: string } | null
 }
 
 export interface BackendShipmentListData {
@@ -57,17 +66,30 @@ export interface BackendShipmentListData {
   limit: number
 }
 
-/** Detail: row + invoice (with status) + non-deleted documents. */
-export interface BackendShipmentDetail extends BackendShipmentRow {
-  invoice?:   { id: string; invoiceNumber: string; status: string } | null
-  documents?: BackendShipmentDocumentItem[]
+export interface BackendShipmentChecklistItem {
+  documentType: string
+  required:     boolean
+  uploaded:     boolean
+  alternatives: string[]
+  satisfied:    boolean
 }
 
+export interface BackendShipmentDetail extends BackendShipmentRow {
+  invoices?:           BackendShipmentInvoiceRef[]
+  invoice?:            { id: string; invoiceNumber: string; status?: string } | null
+  documents?:          BackendShipmentDocumentItem[]
+  checklist?:          BackendShipmentChecklistItem[]
+  isDocumentComplete?: boolean
+}
+
+/** POST /shipments (invoiceIds: 1+, no duplicates). POST /invoices/:id/shipments takes the same body without invoiceIds. */
 export interface BackendCreateShipmentPayload {
+  invoiceIds?:     string[]
   courier?:        string
   trackingNumber?: string
   shipmentDate?:   string
   receiver?:       string
+  receiverAddress?: string
   notes?:          string
 }
 

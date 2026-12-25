@@ -50,3 +50,15 @@ describe('policy form schemas', () => {
     expect(updatePolicySchema.safeParse({}).success).toBe(true)
   })
 })
+
+import { isPlacementVisible } from '@/lib/quotationStatus'
+
+describe('placement visibility on the quotation', () => {
+  it('shows for INSURANCE_APPROVED and POLICY_ISSUED only', () => {
+    expect(isPlacementVisible('INSURANCE_APPROVED')).toBe(true)
+    expect(isPlacementVisible('POLICY_ISSUED')).toBe(true)
+    for (const s of ['DRAFT', 'APPROVED', 'SENT_TO_INSURANCE', 'REVISION', undefined]) {
+      expect(isPlacementVisible(s)).toBe(false)
+    }
+  })
+})

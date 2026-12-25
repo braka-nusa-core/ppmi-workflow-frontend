@@ -1,6 +1,6 @@
 // FILE: app/dashboard/finance/verification/page.tsx
 import type { Metadata } from 'next'
-import { PaymentListClient } from '@/components/payment/PaymentListClient'
+import { VerificationQueueClient } from '@/components/finance-monitor/VerificationQueueClient'
 
 export const metadata: Metadata = { title: 'Finance Verification | PPMI Flow' }
 
@@ -12,11 +12,5 @@ export default function VerificationPage() {
     return <DemoPaymentQueuePage mode="verification" />
   }
 
-  // PaymentListClient manages its own data; verification filter applied
-  // via filter UI. Backend does not support verificationStatus query param.
-  return (
-    <div className="page-container">
-      <PaymentListClient />
-    </div>
-  )
+  return <VerificationQueueClient />
 }

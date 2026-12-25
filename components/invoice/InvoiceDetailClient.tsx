@@ -6,6 +6,7 @@ import { InvoiceDetailHeader }    from './InvoiceDetailHeader'
 import { InvoiceDetailSidebar }   from './InvoiceDetailSidebar'
 import { InvoiceActivityTimeline } from './InvoiceActivityTimeline'
 import { InvoicePaymentsPanel }   from './InvoicePaymentsPanel'
+import { InvoiceInstallmentsPanel } from './InvoiceInstallmentsPanel'
 import { InvoiceShipmentsPanel }  from './InvoiceShipmentsPanel'
 import {
   InvoiceInfoPanel,
@@ -72,6 +73,7 @@ export function InvoiceDetailClient({ id }: InvoiceDetailClientProps) {
           <BillingInfoPanel        inv={invoice} />
           <LineItemsPanel          inv={invoice} />
           <PaymentSummaryPanel     inv={invoice} />
+          <InvoiceInstallmentsPanel invoice={invoice} />
           <InvoicePaymentsPanel    invoice={invoice} />
           <InvoiceShipmentsPanel   invoiceId={invoice.id} />
           <BankInfoPanel           inv={invoice} />

@@ -7,12 +7,18 @@ const q: { data?: unknown; isLoading: boolean; isError: boolean; error: unknown;
 const useVessels = vi.fn((..._a: unknown[]) => q)
 
 vi.mock('@/context/AuthContext', () => ({ useAuth: () => auth }))
-vi.mock('@/hooks/useVessels', () => ({ useVessels: (...a: unknown[]) => useVessels(...a) }))
+// VesselListClient also mounts VesselFormModal (create/edit), which uses the two mutation hooks.
+vi.mock('@/hooks/useVessels', () => {
+  const mutation = () => ({ mutate: () => {}, mutateAsync: async () => ({}), isPending: false, error: null })
+  return { useVessels: (...a: unknown[]) => useVessels(...a), useCreateVessel: mutation, useUpdateVessel: mutation }
+})
 vi.mock('next/link', () => ({ default: ({ children }: { children: unknown }) => children }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push() {} }), usePathname: () => '/dashboard/vessels' }))
 
 import { VesselListClient } from './VesselListClient'
-const html = () => renderToStaticMarkup(<VesselListClient />)
+import { ToastProvider } from '@/context/ToastContext'
+// The app always renders pages inside ToastProvider (app/dashboard layout); the component tree uses useToast.
+const html = () => renderToStaticMarkup(<ToastProvider><VesselListClient /></ToastProvider>)
 
 beforeEach(() => {
   auth.can.mockReset().mockReturnValue(true); auth.isLoading = false

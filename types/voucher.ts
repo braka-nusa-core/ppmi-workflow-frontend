@@ -1,158 +1,110 @@
-import type { Division } from './workflow'
+/**
+ * Voucher — backend contract (vouchers.controller.ts / .service.ts / .validation.ts). `{ success, data }` envelope, ids `_id`
+ * (unwrap → id); Decimal amounts are STRINGS. The older rfi-based model lives in types/demoVoucher.ts (demo dataset only).
+ *
+ *   PREMIUM_INSURED   premium the insured pays to PPMI   → invoiceId (required), incomingPaymentId (optional)
+ *   PREMIUM_INSURANCE premium PPMI pays to the insurer   → outgoingPaymentId (required), outgoingInstallmentId (optional)
+ *   GENERAL           non-insurance Finance payment      → payee + description + amount + currency required; only type with dueDate / mark-paid
+ */
+export const VOUCHER_TYPES = ['PREMIUM_INSURED', 'PREMIUM_INSURANCE', 'GENERAL'] as const
+export type VoucherType = (typeof VOUCHER_TYPES)[number]
 
-// ─── Voucher-specific enums ──────────────────────────────────────
-export type VoucherStatus =
-  | 'DRAFT'
-  | 'PENDING'
-  | 'CLOSED'
+export const VOUCHER_STATUSES = ['DRAFT', 'WAITING_APPROVAL', 'APPROVED', 'REJECTED'] as const
+export type VoucherStatus = (typeof VOUCHER_STATUSES)[number]
 
-export type VoucherPaymentType =
-  | 'BANK_TRANSFER'
-  | 'CHEQUE'
-  | 'RTGS'
-  | 'SWIFT'
-  | 'CASH'
+export type VoucherCurrency = 'IDR' | 'USD'
 
-// ─── Attachment ──────────────────────────────────────────────────
-export interface VoucherAttachment {
-  id:         string
-  filename:   string
-  filesize:   number
-  filetype:   string
-  uploadedBy: string
-  uploadedAt: string
-  url?:       string
+export const VOUCHER_TYPE_LABELS: Record<VoucherType, string> = {
+  PREMIUM_INSURED: 'Premium — Insured',
+  PREMIUM_INSURANCE: 'Premium — Insurance',
+  GENERAL: 'General Payment',
 }
 
-// ─── Activity ────────────────────────────────────────────────────
-export type VoucherActivityType =
-  | 'created'
-  | 'updated'
-  | 'submitted'
-  | 'approval_requested'
-  | 'approved'
-  | 'rejected'
-  | 'processed'
-  | 'payment_generated'
-  | 'cancelled'
-  | 'note_added'
-
-export interface VoucherActivity {
-  id:          string
-  type:        VoucherActivityType
-  description: string
-  actor:       string
-  timestamp:   string
-  meta?: {
-    fromStatus?: VoucherStatus
-    toStatus?:   VoucherStatus
-    amount?:     number
-    currency?:   'IDR' | 'USD'
-    approver?:   string
-    notes?:      string
-  }
+export interface VoucherInvoiceRef {
+  id: string; invoiceNumber: string; billToName: string | null; vesselName: string | null
+  currency: string; balanceDue: string | null; status: string
+}
+export interface VoucherIncomingPaymentRef {
+  id: string; receiptNumber: string | null; paymentDate: string | null; amount: string | null; currency: string | null; status: string
+}
+export interface VoucherOutgoingPaymentRef {
+  id: string; amount: string | null; currency: string | null; status: string; insurerName: string | null; policyNumber: string | null
+}
+export interface VoucherOutgoingInstallmentRef {
+  id: string; installmentOrder: number | null; amount: string | null
+  dueDate?: string | null; paymentDate?: string | null
 }
 
-// ─── Full Voucher Document ───────────────────────────────────────
 export interface VoucherDocument {
-  id:             string
-  docNumber:      string
-  division:       Division
-  status:         VoucherStatus
-
-  // Linked documents
-  rfiId:          string
-  rfiNumber:      string
-  paymentId?:     string
-  paymentNumber?: string
-
-  // Insured info (from invoice)
-  insuredName:    string
-  vesselName?:    string
-
-  // Payment info
-  paymentType:    VoucherPaymentType
-  currency:       'IDR' | 'USD'
-  amount:         number
-
-  // Bank info
-  bankName:       string
-  bankBranch?:    string
-  accountNumber:  string
-  accountName:    string   // beneficiary
-  swiftCode?:     string
-
-  // Processing
-  processingDate?: string
-  processedDate?:  string
-  processedBy?:    string
-
-  // Approval
-  approvalPIC?:    string
-  approvalNotes?:  string
-  approvedBy?:     string
-  approvedAt?:     string
-  rejectedBy?:     string
-  rejectedAt?:     string
-  rejectionReason?:string
-
-  // Notes & attachments
-  internalNotes?:  string
-  attachments?:    VoucherAttachment[]
-
-  // Meta
-  createdBy:       string
-  createdAt:       string
-  updatedBy?:      string
-  updatedAt:       string
-  activity?:       VoucherActivity[]
+  id:                 string
+  voucherNumber:      string
+  type:               VoucherType
+  status:             VoucherStatus
+  voucherDate:        string
+  dueDate:            string | null
+  currency:           VoucherCurrency
+  amount:             string
+  amountInWords:      string | null
+  description:        string | null
+  payee:              string | null
+  bankId:             string | null
+  bankName:           string | null
+  bankAccountName:    string | null
+  bankAccountNumber:  string | null
+  invoiceId:          string | null
+  incomingPaymentId:  string | null
+  outgoingPaymentId:  string | null
+  outgoingInstallmentId: string | null
+  signedByName:       string | null
+  acknowledgedByName: string | null
+  createdById:        string | null
+  submittedAt:        string | null
+  approvedByName:     string | null
+  approvedAt:         string | null
+  rejectionNotes:     string | null
+  paidAt:             string | null
+  createdAt:          string
+  updatedAt:          string
+  invoice?:             VoucherInvoiceRef | null
+  incomingPayment?:     VoucherIncomingPaymentRef | null
+  outgoingPayment?:     VoucherOutgoingPaymentRef | null
+  outgoingInstallment?: VoucherOutgoingInstallmentRef | null
 }
 
-// ─── Voucher list item (table row) ──────────────────────────────
-export interface VoucherListItem {
-  id:             string
-  docNumber:      string
-  division:       Division
-  rfiNumber:      string
-  insuredName:    string
-  paymentType:    VoucherPaymentType
-  bankName:       string
-  currency:       'IDR' | 'USD'
-  amount:         number
-  status:         VoucherStatus
-  hasPayment:     boolean
-  paymentNumber?: string
-  createdAt:      string
-}
+/** The list returns the same presented rows as the detail. */
+export type VoucherListItem = VoucherDocument
 
-// ─── Create payload ──────────────────────────────────────────────
-export interface CreateVoucherPayload {
-  rfiId:           string   // was invoiceId — Voucher now originates from an approved RFI
-  receivedDate?:   string   // per latest spec's create request; when Finance received the RFI documents
-  voucherNumber:   string   // user-entered; backend requires as non-empty string, no auto-generation
-  division:        Division
-  paymentType:     VoucherPaymentType
-  currency:        'IDR' | 'USD'
-  amount:          number
-  bankName:        string
-  bankBranch?:     string
-  accountNumber:   string
-  accountName:     string
-  swiftCode?:      string
-  processingDate?: string
-  approvalPIC?:    string
-  approvalNotes?:  string
-  internalNotes?:  string
+/** POST /vouchers and PATCH /vouchers/:id body (amounts as exact strings, max 2 decimals). */
+export interface VoucherPayload {
+  voucherNumber?:         string
+  type?:                  VoucherType
+  voucherDate?:           string
+  dueDate?:               string | null
+  currency?:              VoucherCurrency
+  amount?:                string
+  description?:           string | null
+  payee?:                 string | null
+  bankId?:                string | null
+  invoiceId?:             string | null
+  incomingPaymentId?:     string | null
+  outgoingPaymentId?:     string | null
+  outgoingInstallmentId?: string | null
+  signedByName?:          string | null
+  acknowledgedByName?:    string | null
 }
+export type CreateVoucherPayload = VoucherPayload & { type: VoucherType }
 
-export type UpdateVoucherPayload = Partial<CreateVoucherPayload> & {
-  status?: VoucherStatus
-}
-
-// ─── Filters ─────────────────────────────────────────────────────
 export interface VoucherFilters {
-  search?:        string
-  status?:        VoucherStatus | ''
-  division?:      Division | ''
-  paymentType?:   VoucherPaymentType | ''
+  type?: VoucherType
+  status?: VoucherStatus
+  currency?: VoucherCurrency
+  q?: string
+  voucherDateFrom?: string
+  voucherDateTo?: string
+  dueDateFrom?: string
+  dueDateTo?: string
+  invoiceId?: string
+  outgoingPaymentId?: string
+  page?: number
+  limit?: number
 }

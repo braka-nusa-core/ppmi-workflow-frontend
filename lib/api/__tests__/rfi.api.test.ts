@@ -1,329 +1,159 @@
 // FILE: lib/api/__tests__/rfi.api.test.ts
-// RFI API functions against a mocked HTTP client. Tests verify the frontend's
-// request paths, HTTP methods, and response mapping — NOT real backend integration.
+// RFI client against a mocked HTTP client, using the REAL adapters and the real `{ success, data }` +
+// `_id` wire shape (request-invoices.controller.ts / .service.ts). Mock tests only — not live backend verification.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-// Mock the API client
-const mockGet = vi.fn()
-const mockPost = vi.fn()
-const mockPatch = vi.fn()
-const mockDel = vi.fn()
+const h = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), del: vi.fn() }))
+vi.mock('@/lib/api/client', () => h)
 
-vi.mock('@/lib/api/client', () => ({
-  get: mockGet,
-  post: mockPost,
-  patch: mockPatch,
-  del: mockDel,
-}))
+import {
+  fetchRfiList, fetchRfiDetail, createRfi, updateRfi, uploadRfiDocument,
+  deleteRfiDocument, submitRfi, approveRfi, returnRfi, deleteRfi,
+} from '../rfi'
 
-// Mock adapters (pass-through for test simplicity)
-vi.mock('@/lib/adapters/rfi', () => ({
-  mapRfiListItem: (item: any) => item, // eslint-disable-line @typescript-eslint/no-explicit-any
-  mapRfiDetail: (item: any) => item, // eslint-disable-line @typescript-eslint/no-explicit-any
-  mapRfiDocument: (item: any) => item, // eslint-disable-line @typescript-eslint/no-explicit-any
-  mapRfiReview: (item: any) => item, // eslint-disable-line @typescript-eslint/no-explicit-any
-  mapRfiChecklistItem: (item: any) => item, // eslint-disable-line @typescript-eslint/no-explicit-any
-  mapCreateRfiPayload: (p: any) => p, // eslint-disable-line @typescript-eslint/no-explicit-any
-  mapUpdateRfiPayload: (p: any) => p, // eslint-disable-line @typescript-eslint/no-explicit-any
-  mapApproveRfiPayload: (p: any) => p, // eslint-disable-line @typescript-eslint/no-explicit-any
-  mapReturnRfiPayload: (p: any) => p, // eslint-disable-line @typescript-eslint/no-explicit-any
-  mapRfiQueryParams: (f: any) => f, // eslint-disable-line @typescript-eslint/no-explicit-any
-  mapRfiListPagination: (items: any, response: any) => ({ // eslint-disable-line @typescript-eslint/no-explicit-any
-    data: items,
-    pagination: {
-      total: response.total,
-      page: response.page,
-      pageSize: response.limit,
-      totalPages: Math.ceil(response.total / response.limit),
-    },
-  }),
-}))
+const BASE = '/request-invoices'
+const policy = {
+  _id: 'p1', policyNumber: 'POL-1', status: 'PLACEMENT_COMPLETED', quotationId: 'q1',
+  quotation: {
+    _id: 'q1', quotationNumber: 'QS-1', status: 'POLICY_ISSUED', technicalUnitId: 'u1',
+    client: { _id: 'c1', name: 'ACME' }, insuranceType: { _id: 't1', name: 'P&I' },
+  },
+}
+const rfiRow = {
+  _id: 'r1', requestNumber: 'RFI-1', policyId: 'p1', status: 'DRAFT', notes: null,
+  submittedAt: null, createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z', policy,
+}
 
-// Import after mocks
-const {
-  fetchRfiList,
-  fetchRfiDetail,
-  createRfi,
-  updateRfi,
-  uploadRfiDocument,
-  deleteRfiDocument,
-  submitRfi,
-  approveRfi,
-  returnRfi,
-  deleteRfi,
-} = await import('../rfi')
+const detailRow = {
+  ...rfiRow,
+  documents: [{ _id: 'd1', documentType: 'CN_DN', fileName: 'a.pdf', url: 'u', mimeType: null, fileSize: null,
+    uploadedById: null, createdAt: 'x', updatedAt: 'y' }],
+  reviews: [{ _id: 'v1', reviewerId: null, action: 'RETURNED', notes: 'fix', createdAt: 'z' }],
+  checklist: [{ documentType: 'CN_DN', required: true, uploaded: true }],
+}
+const docRow = {
+  _id: 'd2', documentType: 'SIGNED_QS', fileName: 's.pdf', url: 'u2', mimeType: 'application/pdf',
+  fileSize: 10, uploadedById: 'u1', createdAt: 'a', updatedAt: 'b',
+}
 
-const BASE = '/api/v1/request-invoices'
+describe('RFI API client (real backend contract)', () => {
+  beforeEach(() => vi.clearAllMocks())
 
-describe('RFI API client', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-  })
-
-  // ════════════════════════════════════════════════════════════════
-  // LIST
-  // ════════════════════════════════════════════════════════════════
   describe('fetchRfiList', () => {
-    it('calls GET /api/v1/request-invoices with default params', async () => {
-      mockGet.mockResolvedValueOnce({
-        items: [],
-        total: 0,
-        page: 1,
-        limit: 50,
-      })
-
+    it('calls GET /request-invoices (no /api/v1 prefix) with default params', async () => {
+      h.get.mockResolvedValueOnce({ success: true, data: { items: [], total: 0, page: 1, limit: 50 } })
       await fetchRfiList()
-
-      expect(mockGet).toHaveBeenCalledWith(BASE, { params: {} })
+      expect(h.get).toHaveBeenCalledWith(BASE, { params: {} })
     })
-
     it('passes filters as query params', async () => {
-      mockGet.mockResolvedValueOnce({
-        items: [],
-        total: 0,
-        page: 2,
-        limit: 50,
-      })
-
-      await fetchRfiList({ status: 'DRAFT', page: 2, policyId: 'p-1' })
-
-      expect(mockGet).toHaveBeenCalledWith(BASE, {
-        params: { status: 'DRAFT', page: 2, policyId: 'p-1' },
-      })
+      h.get.mockResolvedValueOnce({ success: true, data: { items: [], total: 0, page: 1, limit: 50 } })
+      await fetchRfiList({ status: 'DRAFT', policyId: 'p1', page: 2, limit: 10 })
+      expect(h.get).toHaveBeenCalledWith(BASE, { params: { status: 'DRAFT', policyId: 'p1', page: 2, limit: 10 } })
     })
-
-    it('returns paginated list with mapped items', async () => {
-      mockGet.mockResolvedValueOnce({
-        items: [
-          {
-            id: 'rfi-1',
-            requestNumber: 'RFI-20261206-001',
-            policyId: 'p-1',
-            status: 'DRAFT',
-            policy: {
-              policyNumber: 'POL-001',
-              quotation: {
-                quotationNumber: 'Q-001',
-                client: { name: 'Client A' },
-                insuranceType: { name: 'Marine' },
-              },
-            },
-          },
-        ],
-        total: 1,
-        page: 1,
-        limit: 50,
-      })
-
-      const result = await fetchRfiList()
-
-      expect(result.data).toHaveLength(1)
-      expect(result.pagination.total).toBe(1)
+    it('opens the envelope, maps _id → id and flattens the policy summary', async () => {
+      h.get.mockResolvedValueOnce({ success: true, data: { items: [rfiRow], total: 1, page: 1, limit: 50 } })
+      const res = await fetchRfiList()
+      expect(res.data[0]).toMatchObject({ id: 'r1', policyNumber: 'POL-1', quotationNumber: 'QS-1', clientName: 'ACME', insuranceType: 'P&I' })
+    })
+    it('maps pagination (total / page / pageSize / totalPages)', async () => {
+      h.get.mockResolvedValueOnce({ success: true, data: { items: [rfiRow], total: 120, page: 2, limit: 50 } })
+      expect((await fetchRfiList()).pagination).toEqual({ total: 120, page: 2, pageSize: 50, totalPages: 3 })
+    })
+    it('tolerates an envelope without data', async () => {
+      h.get.mockResolvedValueOnce({ success: true })
+      const res = await fetchRfiList()
+      expect(res.data).toEqual([])
+      expect(res.pagination.total).toBe(0)
     })
   })
 
-  // ════════════════════════════════════════════════════════════════
-  // DETAIL
-  // ════════════════════════════════════════════════════════════════
   describe('fetchRfiDetail', () => {
-    it('calls GET /api/v1/request-invoices/:id', async () => {
-      mockGet.mockResolvedValueOnce({
-        id: 'rfi-1',
-        requestNumber: 'RFI-20261206-001',
-        status: 'DRAFT',
-        documents: [],
-        reviews: [],
-        checklist: [],
-      })
-
-      await fetchRfiDetail('rfi-1')
-
-      expect(mockGet).toHaveBeenCalledWith(`${BASE}/rfi-1`)
+    it('calls GET /request-invoices/:id', async () => {
+      h.get.mockResolvedValueOnce({ success: true, data: detailRow })
+      await fetchRfiDetail('r1')
+      expect(h.get).toHaveBeenCalledWith(`${BASE}/r1`)
     })
-
-    it('returns RFI detail with documents, reviews, and checklist', async () => {
-      mockGet.mockResolvedValueOnce({
-        id: 'rfi-1',
-        requestNumber: 'RFI-20261206-001',
-        policyId: 'p-1',
-        status: 'DRAFT',
-        documents: [
-          { id: 'doc-1', documentType: 'POLICY_DOCUMENT', fileName: 'policy.pdf' },
-        ],
-        reviews: [],
-        checklist: [
-          { documentType: 'POLICY_DOCUMENT', required: true, uploaded: true },
-          { documentType: 'SIGNED_QS', required: true, uploaded: false },
-        ],
-      })
-
-      const result = await fetchRfiDetail('rfi-1')
-
-      expect(result.id).toBe('rfi-1')
-      expect(result.documents).toBeDefined()
-      expect(result.reviews).toBeDefined()
-      expect(result.checklist).toBeDefined()
+    it('maps id, documents (nullable columns → defaults), reviews and checklist', async () => {
+      h.get.mockResolvedValueOnce({ success: true, data: detailRow })
+      const rfi = await fetchRfiDetail('r1')
+      expect(rfi.id).toBe('r1')
+      expect(rfi.documents[0]).toMatchObject({ id: 'd1', fileName: 'a.pdf', mimeType: '', fileSize: 0, uploadedById: '' })
+      expect(rfi.reviews[0]).toMatchObject({ id: 'v1', action: 'RETURNED', notes: 'fix' })
+      expect(rfi.checklist).toEqual([{ documentType: 'CN_DN', required: true, uploaded: true }])
     })
   })
 
-  // ════════════════════════════════════════════════════════════════
-  // CREATE
-  // ════════════════════════════════════════════════════════════════
   describe('createRfi', () => {
-    it('calls POST /api/v1/policies/:policyId/request-invoices', async () => {
-      mockPost.mockResolvedValueOnce({
-        id: 'rfi-new',
-        requestNumber: 'RFI-20261206-002',
-        status: 'DRAFT',
-      })
-
-      await createRfi('p-1', { notes: 'Initial notes' })
-
-      expect(mockPost).toHaveBeenCalledWith(
-        '/api/v1/policies/p-1/request-invoices',
-        { notes: 'Initial notes' }
-      )
+    it('calls POST /policies/:policyId/request-invoices with the notes', async () => {
+      h.post.mockResolvedValueOnce({ success: true, data: { _id: 'r9', requestNumber: 'RFI-9' } })
+      await createRfi('p1', { notes: 'n' })
+      expect(h.post).toHaveBeenCalledWith('/policies/p1/request-invoices', { notes: 'n' })
     })
-
-    it('returns the new RFI id', async () => {
-      mockPost.mockResolvedValueOnce({
-        id: 'rfi-new',
-        requestNumber: 'RFI-20261206-002',
-        status: 'DRAFT',
-      })
-
-      const result = await createRfi('p-1', {})
-
-      expect(result.id).toBe('rfi-new')
+    it('returns the new RFI id (from _id)', async () => {
+      h.post.mockResolvedValueOnce({ success: true, data: { _id: 'r9', requestNumber: 'RFI-9' } })
+      expect(await createRfi('p1', {})).toEqual({ id: 'r9' })
     })
   })
 
-  // ════════════════════════════════════════════════════════════════
-  // UPDATE
-  // ════════════════════════════════════════════════════════════════
   describe('updateRfi', () => {
-    it('calls PATCH /api/v1/request-invoices/:id with notes', async () => {
-      mockPatch.mockResolvedValueOnce({ id: 'rfi-1', status: 'DRAFT' })
-
-      await updateRfi('rfi-1', { notes: 'Updated notes' })
-
-      expect(mockPatch).toHaveBeenCalledWith(`${BASE}/rfi-1`, { notes: 'Updated notes' })
+    it('calls PATCH /request-invoices/:id with notes', async () => {
+      h.patch.mockResolvedValueOnce({ success: true, data: {} })
+      await updateRfi('r1', { notes: 'x' })
+      expect(h.patch).toHaveBeenCalledWith(`${BASE}/r1`, { notes: 'x' })
     })
-
-    it('accepts empty payload', async () => {
-      mockPatch.mockResolvedValueOnce({ id: 'rfi-1', status: 'DRAFT' })
-
-      await updateRfi('rfi-1', {})
-
-      expect(mockPatch).toHaveBeenCalledWith(`${BASE}/rfi-1`, {})
+    it('accepts an empty payload and null notes', async () => {
+      h.patch.mockResolvedValue({ success: true, data: {} })
+      await updateRfi('r1', {})
+      await updateRfi('r1', { notes: null })
+      expect(h.patch).toHaveBeenNthCalledWith(1, `${BASE}/r1`, {})
+      expect(h.patch).toHaveBeenNthCalledWith(2, `${BASE}/r1`, { notes: null })
     })
   })
 
-  // ════════════════════════════════════════════════════════════════
-  // DOCUMENTS
-  // ════════════════════════════════════════════════════════════════
-  describe('uploadRfiDocument', () => {
-    it('calls POST /api/v1/request-invoices/:id/documents with FormData', async () => {
-      const file = new File(['test'], 'test.pdf', { type: 'application/pdf' })
-      mockPost.mockResolvedValueOnce({
-        id: 'doc-1',
-        documentType: 'POLICY_DOCUMENT',
-        fileName: 'test.pdf',
-        url: 'https://s3/test.pdf',
-      })
-
-      await uploadRfiDocument('rfi-1', file, 'POLICY_DOCUMENT')
-
-      expect(mockPost).toHaveBeenCalledWith(
-        `${BASE}/rfi-1/documents`,
-        expect.any(FormData)
-      )
-      const formData = mockPost.mock.calls[0][1] as FormData
-      expect(formData.get('file')).toBe(file)
-      expect(formData.get('documentType')).toBe('POLICY_DOCUMENT')
+  describe('documents', () => {
+    it('upload: multipart POST …/documents with file + documentType', async () => {
+      h.post.mockResolvedValueOnce({ success: true, data: docRow })
+      await uploadRfiDocument('r1', new File(['x'], 's.pdf', { type: 'application/pdf' }), 'SIGNED_QS')
+      const [url, body, cfg] = h.post.mock.calls[0]
+      expect(url).toBe(`${BASE}/r1/documents`)
+      expect((body as FormData).get('documentType')).toBe('SIGNED_QS')
+      expect((body as FormData).get('file')).toBeInstanceOf(File)
+      expect(cfg).toEqual({ headers: { 'Content-Type': 'multipart/form-data' } })
     })
-
-    it('returns mapped document', async () => {
-      const file = new File(['test'], 'test.pdf', { type: 'application/pdf' })
-      mockPost.mockResolvedValueOnce({
-        id: 'doc-1',
-        documentType: 'POLICY_DOCUMENT',
-        fileName: 'test.pdf',
-        url: 'https://s3/test.pdf',
-      })
-
-      const result = await uploadRfiDocument('rfi-1', file, 'POLICY_DOCUMENT')
-
-      expect(result.id).toBe('doc-1')
-      expect(result.fileName).toBe('test.pdf')
+    it('upload: returns the document mapped from the backend row (real mimeType / size / uploader)', async () => {
+      h.post.mockResolvedValueOnce({ success: true, data: docRow })
+      const doc = await uploadRfiDocument('r1', new File(['x'], 's.pdf'), 'SIGNED_QS')
+      expect(doc).toMatchObject({ id: 'd2', documentType: 'SIGNED_QS', mimeType: 'application/pdf', fileSize: 10, uploadedById: 'u1' })
+    })
+    it('delete: DELETE /request-invoices/:id/documents/:documentId', async () => {
+      h.del.mockResolvedValueOnce({ success: true, data: { _id: 'd1' } })
+      await deleteRfiDocument('r1', 'd1')
+      expect(h.del).toHaveBeenCalledWith(`${BASE}/r1/documents/d1`)
     })
   })
 
-  describe('deleteRfiDocument', () => {
-    it('calls DELETE /api/v1/request-invoices/:id/documents/:documentId', async () => {
-      mockDel.mockResolvedValueOnce({ id: 'doc-1' })
-
-      await deleteRfiDocument('rfi-1', 'doc-1')
-
-      expect(mockDel).toHaveBeenCalledWith(`${BASE}/rfi-1/documents/doc-1`)
+  describe('workflow actions', () => {
+    beforeEach(() => h.post.mockResolvedValue({ success: true, data: {} }))
+    it('submit: POST /request-invoices/:id/submit', async () => {
+      await submitRfi('r1')
+      expect(h.post).toHaveBeenCalledWith(`${BASE}/r1/submit`, {})
     })
-  })
-
-  // ════════════════════════════════════════════════════════════════
-  // WORKFLOW ACTIONS
-  // ════════════════════════════════════════════════════════════════
-  describe('submitRfi', () => {
-    it('calls POST /api/v1/request-invoices/:id/submit', async () => {
-      mockPost.mockResolvedValueOnce({ id: 'rfi-1', status: 'RFI_SUBMITTED' })
-
-      await submitRfi('rfi-1')
-
-      expect(mockPost).toHaveBeenCalledWith(`${BASE}/rfi-1/submit`, {})
+    it('approve: POST …/approve with optional notes', async () => {
+      await approveRfi('r1', { notes: 'ok' })
+      expect(h.post).toHaveBeenCalledWith(`${BASE}/r1/approve`, { notes: 'ok' })
     })
-  })
-
-  describe('approveRfi', () => {
-    it('calls POST /api/v1/request-invoices/:id/approve with optional notes', async () => {
-      mockPost.mockResolvedValueOnce({ id: 'rfi-1', status: 'READY_FOR_INVOICE' })
-
-      await approveRfi('rfi-1', { notes: 'Approved by Finance' })
-
-      expect(mockPost).toHaveBeenCalledWith(`${BASE}/rfi-1/approve`, {
-        notes: 'Approved by Finance',
-      })
+    it('approve: accepts an empty payload', async () => {
+      await approveRfi('r1', {})
+      expect(h.post).toHaveBeenCalledWith(`${BASE}/r1/approve`, {})
     })
-
-    it('accepts empty payload', async () => {
-      mockPost.mockResolvedValueOnce({ id: 'rfi-1', status: 'READY_FOR_INVOICE' })
-
-      await approveRfi('rfi-1', {})
-
-      expect(mockPost).toHaveBeenCalledWith(`${BASE}/rfi-1/approve`, {})
+    it('return: POST …/return with required notes', async () => {
+      await returnRfi('r1', { notes: 'fix' })
+      expect(h.post).toHaveBeenCalledWith(`${BASE}/r1/return`, { notes: 'fix' })
     })
-  })
-
-  describe('returnRfi', () => {
-    it('calls POST /api/v1/request-invoices/:id/return with required notes', async () => {
-      mockPost.mockResolvedValueOnce({ id: 'rfi-1', status: 'RETURNED_TO_TECHNICAL' })
-
-      await returnRfi('rfi-1', { notes: 'Missing documents' })
-
-      expect(mockPost).toHaveBeenCalledWith(`${BASE}/rfi-1/return`, {
-        notes: 'Missing documents',
-      })
-    })
-  })
-
-  // ════════════════════════════════════════════════════════════════
-  // DELETE
-  // ════════════════════════════════════════════════════════════════
-  describe('deleteRfi', () => {
-    it('calls DELETE /api/v1/request-invoices/:id', async () => {
-      mockDel.mockResolvedValueOnce({ id: 'rfi-1' })
-
-      await deleteRfi('rfi-1')
-
-      expect(mockDel).toHaveBeenCalledWith(`${BASE}/rfi-1`)
+    it('delete: DELETE /request-invoices/:id', async () => {
+      h.del.mockResolvedValueOnce({ success: true, data: { _id: 'r1' } })
+      await deleteRfi('r1')
+      expect(h.del).toHaveBeenCalledWith(`${BASE}/r1`)
     })
   })
 })

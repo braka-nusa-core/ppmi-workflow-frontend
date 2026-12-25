@@ -7,24 +7,6 @@
 export const ROUTES = {
   overview: '/dashboard/overview',
 
-  /**
-   * @deprecated LEGACY — targets the old `/qs` backend resource, which
-   * no longer exists on the current backend (current backend only has
-   * `/quotations`, `/pni`, `/hm`, `/cargo`). Kept only because
-   * `app/dashboard/qs/*` and `components/qs/*` still reference it and
-   * have not been removed — `components/policy/PolicyCreateClient.tsx`
-   * still reads a legacy QS doc via `lib/api/qs.ts` for its
-   * "linked QS" display, so that one API module can't be deleted yet.
-   * Do NOT link to this from new navigation, dashboard cards, or any
-   * new QS work — use `ROUTES.quotations` below instead.
-   */
-  qs: {
-    list: '/dashboard/qs',
-    new:  '/dashboard/qs/new',
-    detail: (id: string) => `/dashboard/qs/${id}`,
-    edit:   (id: string) => `/dashboard/qs/${id}/edit`,
-  },
-
   // New quotation domain (backend resource: /quotations). Deliberately
   // separate from `qs` above — that's the legacy module's routes and
   // targets a different, incompatible backend resource.
@@ -100,6 +82,10 @@ export const ROUTES = {
     list: '/dashboard/payment',
     new:  '/dashboard/payment/new',
     detail: (id: string, invoiceId?: string) => `/dashboard/payment/${id}${invoiceId ? `?invoiceId=${invoiceId}` : ''}`,
+  },
+
+  paymentApproval: {
+    list: '/dashboard/payment-approvals',
   },
 
   outgoingPayment: {

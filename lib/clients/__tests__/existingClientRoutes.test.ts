@@ -13,8 +13,8 @@ describe('Clients → Use Existing Client routing', () => {
   it('P&I user keeps the P&I template-prototype route with clientId', () => {
     expect(href('P&I')).toEqual(['/dashboard/quotations/pni/template-prototype?clientId=c%201'])
   })
-  it('Cargo user keeps the existing path (generic form, which forwards to cargo/new)', () => {
-    expect(href('Cargo')).toEqual(['/dashboard/quotations/new?clientId=c%201'])
+  it('Cargo user goes straight to the Cargo create route (the generic form forwards to cargo/new and drops ?clientId)', () => {
+    expect(href('Cargo')).toEqual(['/dashboard/quotations/cargo/new?clientId=c%201'])
   })
   it('superadmin still chooses between generic and P&I', () => {
     expect(href(null, true)).toEqual([

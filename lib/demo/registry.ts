@@ -27,7 +27,7 @@ import type {
 import type { RfiDetail, RfiStatus } from '@/types/rfi'
 import type {
   VoucherActivity, VoucherDocument, VoucherListItem, VoucherPaymentType, VoucherStatus,
-} from '@/types/voucher'
+} from '@/types/demoVoucher'
 import type {
   InvoiceActivity, InvoiceDocument, InvoiceListItem, InvoiceStatus, InvoiceCurrency,
 } from '@/types/invoice'
@@ -455,12 +455,13 @@ export function getDemoDataset(now: Date = new Date()): DemoDataset {
         const sh: ShipmentDocument = {
           id: d.shp.no, docNumber: d.shp.no, invoiceId: inv.no, invoiceNumber: inv.no,
           courier: d.shp.courier, trackingNumber: d.shp.tracking, shipmentDate: iso(d.shp.ago),
+          invoices: [{ id: inv.no, invoiceNumber: inv.no }], checklist: [], isDocumentComplete: false,
           status: 'COMPLETED', documents: [],
           createdAt: iso(d.shp.ago), updatedAt: iso(d.shp.ago),
         }
         ds.shipments.push(sh)
         ds.shipmentList.push({
-          id: sh.id, docNumber: sh.docNumber, invoiceId: sh.invoiceId, invoiceNumber: sh.invoiceNumber,
+          id: sh.id, docNumber: sh.docNumber, invoiceId: sh.invoiceId, invoiceNumber: sh.invoiceNumber, invoices: sh.invoices,
           courier: sh.courier, trackingNumber: sh.trackingNumber,
           shipmentDate: sh.shipmentDate, status: sh.status, createdAt: sh.createdAt,
         })

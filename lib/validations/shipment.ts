@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { SHIPMENT_DOCUMENT_TYPES } from '@/lib/shipmentDocuments'
 
 /**
  * Backend createShipmentSchema / updateShipmentSchema: every field optional,
@@ -14,9 +15,10 @@ export const shipmentFormSchema = z.object({
 })
 export type ShipmentFormData = z.infer<typeof shipmentFormSchema>
 
-/** Create needs the invoice the shipment belongs to (POST /invoices/:invoiceId/shipments). */
+/** Create needs one or more invoices (POST /shipments { invoiceIds }), without duplicates. */
 export const createShipmentSchema = shipmentFormSchema.extend({
-  invoiceId: z.string().min(1, 'Invoice is required'),
+  invoiceIds: z.array(z.string().min(1)).min(1, 'Select at least one invoice')
+    .refine((ids) => new Set(ids).size === ids.length, 'An invoice can only be selected once'),
 })
 export type CreateShipmentFormData = z.infer<typeof createShipmentSchema>
 
@@ -27,9 +29,9 @@ export const deliverShipmentSchema = z.object({
 })
 export type DeliverShipmentFormData = z.infer<typeof deliverShipmentSchema>
 
-/** POST /shipments/:id/documents — documentType is required free text. */
+/** POST /shipments/:id/documents — documentType is a fixed enum (lib/shipmentDocuments.ts). */
 export const shipmentDocumentSchema = z.object({
-  documentType: z.string().trim().min(1, 'Document type is required'),
+  documentType: z.enum(SHIPMENT_DOCUMENT_TYPES, { errorMap: () => ({ message: 'Select a document type' }) }),
 })
 export type ShipmentDocumentFormData = z.infer<typeof shipmentDocumentSchema>
 

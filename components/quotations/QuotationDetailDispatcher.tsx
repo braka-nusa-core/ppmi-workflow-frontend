@@ -8,6 +8,8 @@ import { usePniQuotation } from '@/hooks/usePni'
 import { HmQuotationDetailClient } from '@/components/hm/HmQuotationDetailClient'
 import { CargoQuotationDetailClient } from '@/components/cargo/CargoQuotationDetailClient'
 import { PniQuotationDetailClient } from '@/components/pni/PniQuotationDetailClient'
+import { QuotationPlacementPanel } from '@/components/policy/QuotationPlacementPanel'
+import { isPlacementVisible } from '@/lib/quotationStatus'
 import type { ApiError } from '@/types/api'
 
 interface Props {
@@ -48,12 +50,25 @@ export function QuotationDetailDispatcher({ id }: Props) {
     return <div className="page-container"><PageSpinner label="Loading quotation…" /></div>
   }
 
+  // Placement (Leader/Member + share) is shared by every domain: shown for INSURANCE_APPROVED / POLICY_ISSUED.
+  const status = quotationQuery.data?.status
+  const withPlacement = (detail: React.ReactNode) => (
+    <>
+      {detail}
+      {isPlacementVisible(status) && (
+        <div className="page-container pt-0">
+          <QuotationPlacementPanel quotationId={id} status={status as string} />
+        </div>
+      )}
+    </>
+  )
+
   if (isHm) {
-    return <HmQuotationDetailClient quotationId={id} />
+    return withPlacement(<HmQuotationDetailClient quotationId={id} />)
   }
 
   if (isCargo) {
-    return <CargoQuotationDetailClient quotationId={id} />
+    return withPlacement(<CargoQuotationDetailClient quotationId={id} />)
   }
 
   if (quotationQuery.isSuccess) {
@@ -61,7 +76,7 @@ export function QuotationDetailDispatcher({ id }: Props) {
       return <div className="page-container"><PageSpinner label="Loading quotation…" /></div>
     }
     if (pniQuery.data) {
-      return <PniQuotationDetailClient quotationId={id} />
+      return withPlacement(<PniQuotationDetailClient quotationId={id} />)
     }
     // 404 (no P&I detail attached either) -> generic detail. Any other
     // error probing /pni is swallowed the same way it was before this
@@ -73,5 +88,5 @@ export function QuotationDetailDispatcher({ id }: Props) {
     }
   }
 
-  return <QuotationDetailClient id={id} />
+  return withPlacement(<QuotationDetailClient id={id} />)
 }

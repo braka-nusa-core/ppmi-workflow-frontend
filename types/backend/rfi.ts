@@ -22,14 +22,15 @@ export interface BackendRfiChecklistItem {
 }
 
 // ─── Document ──────────────────────────────────────────────────────
+// Prisma RequestInvoiceDocument row (file metadata columns are nullable in the schema).
 export interface BackendRfiDocument {
   id:           string
   documentType: BackendRfiDocumentType
-  fileName:     string
-  url:          string
-  mimeType:     string
-  fileSize:     number
-  uploadedById: string
+  fileName:     string | null
+  url:          string | null
+  mimeType:     string | null
+  fileSize:     number | null
+  uploadedById: string | null
   createdAt:    string
   updatedAt:    string
 }
@@ -37,7 +38,7 @@ export interface BackendRfiDocument {
 // ─── Review ────────────────────────────────────────────────────────
 export interface BackendRfiReview {
   id:        string
-  reviewerId: string
+  reviewerId: string | null
   action:    'APPROVED' | 'RETURNED'
   notes:     string | null
   createdAt: string
@@ -78,9 +79,10 @@ export interface BackendRfiDetail extends BackendRfiListItem {
   checklist: BackendRfiChecklistItem[]
 }
 
-// ─── Envelopes ─────────────────────────────────────────────────────
+// ─── Response payloads (the `data` of the backend `{ success, data }` envelope) ──
+// Ids arrive as `_id` on the wire; lib/api/envelope.ts `unwrap` maps them to `id`.
 
-// List response: { items, total, page, limit } (no envelope)
+// List data: { items, total, page, limit }
 export interface BackendRfiListResponse {
   items: BackendRfiListItem[]
   total: number
@@ -88,10 +90,10 @@ export interface BackendRfiListResponse {
   limit: number
 }
 
-// Detail response: direct object (no envelope)
+// Detail data: RFI row + documents + reviews + computed checklist
 export type BackendRfiDetailResponse = BackendRfiDetail
 
-// Create response: direct object
+// Create data: the created RFI row
 export interface BackendRfiCreateResponse {
   id:            string
   requestNumber: string
@@ -101,20 +103,17 @@ export interface BackendRfiCreateResponse {
   createdAt:     string
 }
 
-// Mutation responses: direct object
+// Mutation data: the updated RFI row
 export interface BackendRfiUpdateResponse {
   id:            string
   requestNumber: string
   status:        BackendRfiStatus
 }
 
-export interface BackendRfiDocumentResponse {
-  id:           string
-  documentType: BackendRfiDocumentType
-  fileName:     string
-  url:          string
-}
+// Upload data: the created document row
+export type BackendRfiDocumentResponse = BackendRfiDocument
 
+// DELETE /request-invoices/:id and …/documents/:documentId return { id }
 export interface BackendRfiDeleteResponse {
   id: string
 }

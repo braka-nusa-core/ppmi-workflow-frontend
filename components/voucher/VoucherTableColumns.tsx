@@ -1,125 +1,38 @@
 'use client'
 
-import { Wallet, CreditCard, Download, CheckCircle } from 'lucide-react'
-import { formatCurrency, formatDateShort }  from '@/lib/format'
-import type { ColumnDef }                   from '@/components/table/DataTable'
-import type { VoucherListItem }             from '@/types/voucher'
-import { VoucherStatusBadge, PaymentTypeBadge } from './VoucherStatusBadge'
-import { DivisionBadge }                    from '@/components/ui/Badge'
-import { TableActions }                     from '@/components/table/TableActions'
+import { Wallet } from 'lucide-react'
+import { formatDateShort } from '@/lib/format'
+import { exactAmount } from '@/lib/finance-documents/papers'
+import type { ColumnDef } from '@/components/table/DataTable'
+import type { VoucherListItem } from '@/types/voucher'
+import { VoucherStatusBadge, VoucherTypeBadge } from './VoucherStatusBadge'
 
-interface VoucherTableActionsConfig {
-  onView:            (row: VoucherListItem) => void
-  onEdit:            (row: VoucherListItem) => void
-  onApprove:         (row: VoucherListItem) => void
-  onGeneratePayment: (row: VoucherListItem) => void
-  onDownload:        (row: VoucherListItem) => void
-  canEdit:           boolean
-  canVerify:         boolean
-  canCreate:         boolean
-}
-
-export function buildVoucherColumns(a: VoucherTableActionsConfig): ColumnDef<VoucherListItem>[] {
+export function buildVoucherColumns(): ColumnDef<VoucherListItem>[] {
   return [
     {
-      key: 'docNumber', header: 'Voucher No.', width: 148, sortable: true, sticky: 'left',
+      key: 'voucherNumber', header: 'Voucher No.', width: 170, sticky: 'left',
       render: (row) => (
         <div className="flex items-center gap-2">
           <Wallet size={13} className="text-[#7a8fa3] flex-shrink-0" strokeWidth={1.6} />
-          <span className="text-[12px] font-semibold text-[#123d6b] font-mono tracking-tight">
-            {row.docNumber}
-          </span>
+          <span className="text-[12px] font-semibold text-[#123d6b] font-mono tracking-tight">{row.voucherNumber}</span>
         </div>
       ),
     },
+    { key: 'type', header: 'Type', width: 170, render: (row) => <VoucherTypeBadge type={row.type} /> },
     {
-      key: 'rfiNumber', header: 'RFI Ref.', width: 136,
+      key: 'payee', header: 'Payee / Reference', width: 220,
       render: (row) => (
-        <span className="text-[11px] font-medium text-[#3a5068] font-mono">
-          {row.rfiNumber}
+        <span className="text-[12px] text-[#18273a]">
+          {row.payee ?? row.invoice?.billToName ?? row.outgoingPayment?.insurerName ?? '—'}
+          {row.invoice?.invoiceNumber && <span className="block text-[11px] text-[#7a8fa3] font-mono">{row.invoice.invoiceNumber}</span>}
         </span>
       ),
     },
+    { key: 'voucherDate', header: 'Date', width: 110, render: (row) => <span className="text-[12px]">{row.voucherDate ? formatDateShort(row.voucherDate) : '—'}</span> },
     {
-      key: 'division', header: 'Div.', width: 68,
-      render: (row) => <DivisionBadge division={row.division} />,
+      key: 'amount', header: 'Amount', width: 160, align: 'right',
+      render: (row) => <span className="text-[12px] font-medium">{exactAmount(row.amount, row.currency)}</span>,
     },
-    {
-      key: 'insuredName', header: 'Insured', minWidth: 168, sortable: true,
-      render: (row) => (
-        <span className="text-[13px] font-medium text-[#18273a]">{row.insuredName}</span>
-      ),
-    },
-    {
-      key: 'paymentType', header: 'Payment Type', width: 120,
-      render: (row) => <PaymentTypeBadge type={row.paymentType} />,
-    },
-    {
-      key: 'bankName', header: 'Bank', width: 120,
-      render: (row) => <span className="text-[12px] text-[#3a5068]">{row.bankName}</span>,
-    },
-    {
-      key: 'amount', header: 'Amount', width: 144, align: 'right', sortable: true,
-      render: (row) => (
-        <div className="text-right">
-          <span className="text-[12px] font-semibold text-[#18273a] tabular-nums">
-            {formatCurrency(row.amount, row.currency)}
-          </span>
-          {row.currency === 'USD' && (
-            <span className="block text-[10px] text-[#7a8fa3]">USD</span>
-          )}
-        </div>
-      ),
-    },
-    {
-      key: 'status', header: 'Status', width: 148,
-      render: (row) => <VoucherStatusBadge status={row.status} />,
-    },
-    {
-      key: 'createdAt', header: 'Created', width: 96, sortable: true,
-      render: (row) => (
-        <div>
-          <span className="text-[12px] text-[#7a8fa3]">{formatDateShort(row.createdAt)}</span>
-          {row.hasPayment && (
-            <div className="flex items-center gap-1 mt-0.5">
-              <CreditCard size={9} className="text-[#123d6b]" />
-              <span className="text-[10px] text-[#123d6b] font-medium">{row.paymentNumber}</span>
-            </div>
-          )}
-        </div>
-      ),
-    },
-    {
-      key: 'actions', header: '', width: 108, sticky: 'right', className: 'bg-white',
-      render: (row) => (
-        <TableActions
-          onView={() => a.onView(row)}
-          onEdit={
-            a.canEdit && (row.status === 'DRAFT' || row.status === 'PENDING')
-              ? () => a.onEdit(row)
-              : undefined
-          }
-          extra={[
-            {
-              label: 'Approve',
-              icon:  <CheckCircle size={13} />,
-              onClick: () => a.onApprove(row),
-              hidden: !a.canVerify || row.status !== 'PENDING',
-            },
-            {
-              label: 'Generate Payment',
-              icon:  <CreditCard size={13} />,
-              onClick: () => a.onGeneratePayment(row),
-              hidden: row.hasPayment || row.status !== 'CLOSED' || !a.canCreate,
-            },
-            {
-              label: 'Download PDF',
-              icon:  <Download size={13} />,
-              onClick: () => a.onDownload(row),
-            },
-          ]}
-        />
-      ),
-    },
+    { key: 'status', header: 'Status', width: 150, render: (row) => <VoucherStatusBadge status={row.status} /> },
   ]
 }

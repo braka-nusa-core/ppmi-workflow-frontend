@@ -50,7 +50,7 @@ export function OutgoingPaymentCreateClient() {
     onSuccess: (result, variables) => {
       queryClient.invalidateQueries({ queryKey: ['outgoing-payment-list', variables.policyId] })
       success('Payment Recorded', 'The outgoing payment has been created.')
-      router.push(ROUTES.outgoingPayment.detail(result.id))
+      router.push(ROUTES.outgoingPayment.detail(result.id, variables.policyId))
     },
     onError: (err: unknown) => {
       const message = err instanceof Error ? err.message : 'Could not create the payment.'

@@ -60,7 +60,7 @@ const DIVISION_CONFIG: Record<Division, {
     accent:    '#123d6b',
     lightBg:   '#e8f3fb',
     border:    '#93c4e5',
-    href:      ROUTES.qs.list,
+    href:      ROUTES.quotations.list,
   },
   HM: {
     label:     'H&M',
@@ -68,7 +68,7 @@ const DIVISION_CONFIG: Record<Division, {
     accent:    '#1a5c38',
     lightBg:   '#eaf6f0',
     border:    '#96d6b4',
-    href:      ROUTES.qs.list,
+    href:      ROUTES.quotations.list,
   },
   CARGO: {
     label:     'Cargo',
@@ -76,7 +76,7 @@ const DIVISION_CONFIG: Record<Division, {
     accent:    '#7a4f00',
     lightBg:   '#fff8e6',
     border:    '#fcd97a',
-    href:      ROUTES.qs.list,
+    href:      ROUTES.quotations.list,
   },
 }
 

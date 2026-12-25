@@ -12,7 +12,7 @@ import { apiErrorMessage } from '@/lib/api/errorMessage'
 import { Button } from '@/components/ui/Button'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { FormField, FormSection } from '@/components/form/FormField'
-import { Input, Select, Textarea } from '@/components/ui/Input'
+import { Input, Textarea } from '@/components/ui/Input'
 import { ErrorState } from '@/components/feedback/ErrorState'
 import { useShipmentPermissions } from '@/hooks/useShipmentPermissions'
 import { useToast } from '@/context/ToastContext'
@@ -27,9 +27,12 @@ export function ShipmentCreateClient() {
 
   const form = useForm<CreateShipmentFormData>({
     resolver: zodResolver(createShipmentSchema),
-    defaultValues: { invoiceId: invoiceIdParam, courier: '', trackingNumber: '', shipmentDate: '', receiver: '', notes: '' },
+    defaultValues: { invoiceIds: invoiceIdParam ? [invoiceIdParam] : [], courier: '', trackingNumber: '', shipmentDate: '', receiver: '', notes: '' },
   })
-  const { register, handleSubmit, formState: { errors } } = form
+  const { register, handleSubmit, watch, setValue, formState: { errors } } = form
+  const selected = watch('invoiceIds')
+  const toggleInvoice = (invoiceId: string) =>
+    setValue('invoiceIds', selected.includes(invoiceId) ? selected.filter((i) => i !== invoiceId) : [...selected, invoiceId], { shouldValidate: true })
 
   // Linked invoice (from the Invoice page) or a picker of invoices.
   const { data: linked } = useQuery({
@@ -44,10 +47,10 @@ export function ShipmentCreateClient() {
   })
 
   const mutation = useMutation({
-    mutationFn: ({ invoiceId, ...payload }: CreateShipmentFormData) => createShipment(invoiceId, payload),
+    mutationFn: (payload: CreateShipmentFormData) => createShipment(payload),
     onSuccess: (result, vars) => {
       queryClient.invalidateQueries({ queryKey: ['shipment-list'] })
-      queryClient.invalidateQueries({ queryKey: ['invoice-shipments', vars.invoiceId] })
+      vars.invoiceIds.forEach((invoiceId) => queryClient.invalidateQueries({ queryKey: ['invoice-shipments', invoiceId] }))
       success('Shipment Created', 'The shipment has been recorded with status Shipped.')
       router.push(ROUTES.shipment.detail(result.id))
     },
@@ -82,24 +85,29 @@ export function ShipmentCreateClient() {
       <div className="page-container">
         <form onSubmit={handleSubmit((d) => mutation.mutate(d))} noValidate className="max-w-3xl">
           <FormSection title="Shipment Details" columns={2}>
-            <FormField label="Invoice" required className="col-span-2" error={errors.invoiceId?.message}
-              hint={invoicesError ? undefined : 'A shipment belongs to one invoice. The backend does not require the invoice to be paid to create it; completion does.'}>
+            <FormField label="Invoices" required className="col-span-2" error={errors.invoiceIds?.message as string | undefined}
+              hint={invoicesError ? undefined : 'One shipment can cover several invoices. Completion needs every invoice to be PAID; creating does not.'}>
               {invoiceIdParam ? (
-                <>
-                  <Input value={linked?.invoiceNumber ?? invoiceIdParam} readOnly disabled />
-                  <input type="hidden" {...register('invoiceId')} />
-                </>
+                <Input value={linked?.invoiceNumber ?? invoiceIdParam} readOnly disabled />
               ) : invoicesError ? (
                 <p role="alert" className="text-[12px] text-[#d93025]">
                   Could not load invoices. <button type="button" className="underline" onClick={() => refetch()}>Retry</button>
                 </p>
+              ) : invoicesLoading ? (
+                <p className="text-[12px] text-[#7a8fa3]">Loading invoices…</p>
               ) : (
-                <Select
-                  placeholder={invoicesLoading ? 'Loading invoices…' : 'Select invoice'}
-                  error={!!errors.invoiceId}
-                  options={(invoices?.items ?? []).map((i) => ({ value: i.id, label: i.invoiceNumber }))}
-                  {...register('invoiceId')}
-                />
+                <ul className="max-h-56 overflow-y-auto rounded border border-[#d5e3ef] divide-y divide-[#edf1f5]" aria-label="Invoices">
+                  {(invoices?.items ?? []).map((i) => (
+                    <li key={i.id}>
+                      <label className="flex items-center gap-2 px-3 py-2 text-[13px] cursor-pointer hover:bg-[#f7f9fb]">
+                        <input type="checkbox" checked={selected.includes(i.id)} onChange={() => toggleInvoice(i.id)} />
+                        <span className="font-mono">{i.invoiceNumber}</span>
+                        {i.vesselName && <span className="text-[11px] text-[#7a8fa3]">{i.vesselName}</span>}
+                        <span className="ml-auto text-[11px] text-[#7a8fa3]">{i.status.replace('_', ' ').toLowerCase()}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
               )}
             </FormField>
             <FormField label="Courier" error={errors.courier?.message}>

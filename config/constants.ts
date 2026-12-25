@@ -4,7 +4,22 @@ export const APP_VERSION = '0.1.0'
 export const COMPANY     = 'PT Pandi Proteksi Marine Indonesia'
 
 // ─── API ─────────────────────────────────────────────────────────
-export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001/api'
+// Single source of truth for the backend origin. The backend has no global route
+// prefix and listens on PORT (default 3000), so the default is the bare origin.
+export const DEFAULT_API_BASE_URL = 'http://localhost:3000'
+export function resolveApiBaseUrl(raw: string | undefined): string {
+  const v = (raw ?? '').trim().replace(/\/+$/, '')
+  return v || DEFAULT_API_BASE_URL
+}
+export const API_BASE_URL = resolveApiBaseUrl(process.env.NEXT_PUBLIC_API_URL)
+
+// Write safety switch (UAT/production separation). Non-GET requests are rejected
+// client-side unless NEXT_PUBLIC_API_WRITES_ENABLED is exactly "true". Only
+// POST /auth/login is always allowed. Enable only after the target backend + database are
+// confirmed NOT to be production.
+export const API_WRITES_ENABLED = process.env.NEXT_PUBLIC_API_WRITES_ENABLED === 'true'
+export const API_WRITES_DISABLED_MESSAGE =
+  'Write requests are disabled in this environment (NEXT_PUBLIC_API_WRITES_ENABLED is not "true").'
 export const API_TIMEOUT  = 30_000 // 30 seconds
 
 // ─── Pagination ───────────────────────────────────────────────────

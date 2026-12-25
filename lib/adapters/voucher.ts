@@ -1,224 +1,139 @@
-/**
- * lib/adapters/voucher.ts
- *
- * Maps frontend CreateVoucherFormData / UpdateVoucherPayload (camelCase)
- * to the backend's snake_case Zod-validated request body.
- *
- * Required backend fields confirmed from HTTP 400 ZodError:
- *   invoice_id, voucher_number, voucher_date, payment_type, status, remarks
- *
- * Pattern mirrors lib/adapters/qs.ts.
- */
+// Voucher helpers — request building and rule checks mirrored from vouchers.service.ts (UX only; the backend is authoritative).
+import { toMoneyString } from '@/lib/money'
+import type { VoucherFilters, VoucherPayload, VoucherType, VoucherStatus, VoucherDocument } from '@/types/voucher'
 
-import type {
-  CreateVoucherPayload,
-  UpdateVoucherPayload,
-  VoucherDocument,
-  VoucherListItem,
-  VoucherStatus,
-} from '@/types/voucher'
-import type {
-  BackendCreateVoucherPayload,
-  BackendUpdateVoucherPayload,
-  BackendVoucherStatus,
-  BackendVoucherListItem,
-  BackendVoucherDetail,
-} from '@/types/backend/voucher'
-
-// ─── toISO helper (response side) ──────────────────────────────────
-/** Prisma DateTime may arrive as a Date or an ISO string — normalize to string. */
-function toISO(value: string | Date | null | undefined): string {
-  if (!value) return ''
-  if (value instanceof Date) return value.toISOString()
-  return value
+export function dateToISO(d: string | undefined | null): string | undefined {
+  if (!d) return undefined
+  return d.includes('T') ? d : `${d}T00:00:00.000Z`
 }
 
-// ─── Backend VoucherStatus ↔ frontend VoucherStatus ────────────────
-// Identical value sets (both DRAFT/PENDING/CLOSED). Kept as an explicit
-// pass-through function, mirroring qs.ts's toFrontendStatus, so any future
-// divergence between the two enums is isolated to this one place.
-function toFrontendVoucherStatus(status: BackendVoucherStatus): VoucherStatus {
-  return status as VoucherStatus
+export function requireNotes(notes: string): string {
+  const n = notes.trim()
+  if (!n) throw new Error('Notes are required')
+  return n
 }
 
-// ════════════════════════════════════════════════════════════════
-// RESPONSE ADAPTERS  (backend → frontend)
-// ════════════════════════════════════════════════════════════════
+export function buildVoucherQuery(f: VoucherFilters): Record<string, string | number> {
+  const p: Record<string, string | number> = {}
+  if (f.type) p.type = f.type
+  if (f.status) p.status = f.status
+  if (f.currency) p.currency = f.currency
+  if (f.q?.trim()) p.q = f.q.trim()
+  if (f.voucherDateFrom) p.voucherDateFrom = f.voucherDateFrom
+  if (f.voucherDateTo) p.voucherDateTo = f.voucherDateTo
+  if (f.dueDateFrom) p.dueDateFrom = f.dueDateFrom
+  if (f.dueDateTo) p.dueDateTo = f.dueDateTo
+  if (f.invoiceId) p.invoiceId = f.invoiceId
+  if (f.outgoingPaymentId) p.outgoingPaymentId = f.outgoingPaymentId
+  if (f.page) p.page = f.page
+  if (f.limit) p.limit = f.limit
+  return p
+}
 
-/**
- * Map a single BackendVoucherListItem → VoucherListItem (one table row).
- *
- * The backend's listVouchers()/getVoucher() include only `rfi` (id,
- * invoice_number) and `bank` (id, name) — there is no `qs`, `payments`, or
- * `division` relation on this response. Fields with no backend source are
- * defaulted below rather than left to throw, consistent with how
- * lib/adapters/qs.ts handles fields absent from its own backend response
- * (e.g. `hasInvoice: false`).
- */
-export function mapVoucherListItem(item: BackendVoucherListItem): VoucherListItem {
+/** Links each type may carry (backend LINKS_BY_TYPE) — any other link field is rejected by the backend. */
+export const LINKS_BY_TYPE: Record<VoucherType, ('invoiceId' | 'incomingPaymentId' | 'outgoingPaymentId' | 'outgoingInstallmentId')[]> = {
+  PREMIUM_INSURED: ['invoiceId', 'incomingPaymentId'],
+  PREMIUM_INSURANCE: ['outgoingPaymentId', 'outgoingInstallmentId'],
+  GENERAL: [],
+}
+
+export interface VoucherFormValues {
+  type: VoucherType | ''
+  voucherNumber: string
+  voucherDate: string
+  dueDate: string
+  currency: 'IDR' | 'USD' | ''
+  amount: string
+  description: string
+  payee: string
+  bankId: string
+  invoiceId: string
+  incomingPaymentId: string
+  outgoingPaymentId: string
+  outgoingInstallmentId: string
+  signedByName: string
+  acknowledgedByName: string
+}
+
+export const EMPTY_VOUCHER_FORM: VoucherFormValues = {
+  type: '', voucherNumber: '', voucherDate: '', dueDate: '', currency: '', amount: '', description: '', payee: '', bankId: '',
+  invoiceId: '', incomingPaymentId: '', outgoingPaymentId: '', outgoingInstallmentId: '', signedByName: '', acknowledgedByName: '',
+}
+
+/** Rule check before anything is sent. Returns field → message. */
+export function voucherFormErrors(v: VoucherFormValues): Partial<Record<keyof VoucherFormValues, string>> {
+  const e: Partial<Record<keyof VoucherFormValues, string>> = {}
+  if (!v.type) { e.type = 'Voucher type is required'; return e }
+  if (v.type === 'PREMIUM_INSURED' && !v.invoiceId) e.invoiceId = 'Invoice is required for a Premium — Insured voucher'
+  if (v.type === 'PREMIUM_INSURED' && v.incomingPaymentId && !v.invoiceId) e.incomingPaymentId = 'Select the invoice first'
+  if (v.type === 'PREMIUM_INSURANCE' && !v.outgoingPaymentId) e.outgoingPaymentId = 'Outgoing payment is required for a Premium — Insurance voucher'
+  if (v.type === 'GENERAL') {
+    if (!v.payee.trim()) e.payee = 'Payee is required for a General voucher'
+    if (!v.description.trim()) e.description = 'Description is required for a General voucher'
+    if (!v.currency) e.currency = 'Currency is required for a General voucher'
+    if (!v.amount.trim()) e.amount = 'Amount is required for a General voucher'
+  } else if (v.dueDate) {
+    e.dueDate = 'Only a General voucher can have a due date'
+  }
+  if (v.amount.trim()) {
+    try { toMoneyString(v.amount) } catch (err) { e.amount = (err as Error).message }
+  }
+  return e
+}
+
+const nz = (s: string): string | undefined => (s.trim() ? s.trim() : undefined)
+
+/** Form → request body. Only the links allowed for the type are sent; empty optional fields are omitted. */
+export function buildVoucherPayload(v: VoucherFormValues): VoucherPayload & { type: VoucherType } {
+  const errors = voucherFormErrors(v)
+  const first = Object.values(errors)[0]
+  if (first) throw new Error(first)
+  const type = v.type as VoucherType
+  const allowed = new Set(LINKS_BY_TYPE[type])
+  const p: VoucherPayload & { type: VoucherType } = { type }
+  if (nz(v.voucherNumber)) p.voucherNumber = v.voucherNumber.trim()
+  if (v.voucherDate) p.voucherDate = dateToISO(v.voucherDate)
+  if (type === 'GENERAL' && v.dueDate) p.dueDate = dateToISO(v.dueDate)
+  if (v.currency) p.currency = v.currency
+  if (v.amount.trim()) p.amount = toMoneyString(v.amount)
+  if (nz(v.description)) p.description = v.description.trim()
+  if (nz(v.payee)) p.payee = v.payee.trim()
+  if (v.bankId) p.bankId = v.bankId
+  if (allowed.has('invoiceId') && v.invoiceId) p.invoiceId = v.invoiceId
+  if (allowed.has('incomingPaymentId') && v.incomingPaymentId) p.incomingPaymentId = v.incomingPaymentId
+  if (allowed.has('outgoingPaymentId') && v.outgoingPaymentId) p.outgoingPaymentId = v.outgoingPaymentId
+  if (allowed.has('outgoingInstallmentId') && v.outgoingInstallmentId) p.outgoingInstallmentId = v.outgoingInstallmentId
+  if (nz(v.signedByName)) p.signedByName = v.signedByName.trim()
+  if (nz(v.acknowledgedByName)) p.acknowledgedByName = v.acknowledgedByName.trim()
+  return p
+}
+
+/** Voucher row → form values (edit). */
+export function voucherToForm(d: VoucherDocument): VoucherFormValues {
+  const day = (s: string | null) => (s ? s.slice(0, 10) : '')
   return {
-    id:             item.id,
-    docNumber:      item.id,                       // id IS the doc number (VCH-YYYYMMDD-NNN)
-    division:       'PI',                           // Not in backend response — no division relation on Voucher
-    rfiNumber:      item.rfi?.request_number ?? '',
-    insuredName:    '',                              // Not in backend response — no qs/invoice insured data included
-    paymentType:    item.payment_type,
-    bankName:       item.bank?.name ?? '',
-    currency:       item.currency as 'IDR' | 'USD',
-    amount:         item.amount,
-    status:         toFrontendVoucherStatus(item.status),
-    hasPayment:     false,                           // Not in backend response — payments relation not included
-    paymentNumber:  undefined,
-    createdAt:      toISO(item.created_at),
+    type: d.type, voucherNumber: d.voucherNumber, voucherDate: day(d.voucherDate), dueDate: day(d.dueDate),
+    currency: d.currency, amount: d.amount ?? '', description: d.description ?? '', payee: d.payee ?? '', bankId: d.bankId ?? '',
+    invoiceId: d.invoiceId ?? '', incomingPaymentId: d.incomingPaymentId ?? '', outgoingPaymentId: d.outgoingPaymentId ?? '',
+    outgoingInstallmentId: d.outgoingInstallmentId ?? '', signedByName: d.signedByName ?? '', acknowledgedByName: d.acknowledgedByName ?? '',
   }
 }
 
-/** Map BackendVoucherDetail → VoucherDocument (detail page). */
-export function mapVoucherDetail(item: BackendVoucherDetail): VoucherDocument {
+// ── Which actions exist for a voucher (permission × status × maker rule) ──────────────
+export const EDITABLE_VOUCHER_STATUSES: readonly VoucherStatus[] = ['DRAFT', 'REJECTED']
+
+export function getVoucherActions(
+  v: Pick<VoucherDocument, 'status' | 'type' | 'paidAt' | 'createdById'>,
+  perms: { canUpdate: boolean; canDelete: boolean; canApprove: boolean; userId: string | null },
+) {
+  const editable = EDITABLE_VOUCHER_STATUSES.includes(v.status)
+  const isMaker = !!perms.userId && v.createdById === perms.userId
   return {
-    id:             item.id,
-    docNumber:      item.id,
-    division:       'PI',                           // Not in backend response
-    status:         toFrontendVoucherStatus(item.status),
-
-    // Linked documents
-    rfiId:          item.rfi_id,
-    rfiNumber:      item.rfi?.request_number ?? '',
-    paymentId:      undefined,                       // Not in backend response — payments relation not included
-    paymentNumber:  undefined,
-
-    // Insured info (from RFI/policy) — not available on this response
-    insuredName:    '',
-    vesselName:     undefined,
-
-    // Payment info
-    paymentType:    item.payment_type,
-    currency:       item.currency as 'IDR' | 'USD',
-    amount:         item.amount,
-
-    // Bank info — only bank.id/bank.name are selected on the backend;
-    // account number/name/branch/swift are not part of this response
-    bankName:       item.bank?.name ?? '',
-    bankBranch:     undefined,
-    accountNumber:  '',
-    accountName:    '',
-    swiftCode:      undefined,
-
-    // Processing — not in backend response
-    processingDate: undefined,
-    processedDate:  undefined,
-    processedBy:    undefined,
-
-    // Approval — not in backend response
-    approvalPIC:     undefined,
-    approvalNotes:   undefined,
-    approvedBy:      undefined,
-    approvedAt:      undefined,
-    rejectedBy:      undefined,
-    rejectedAt:      undefined,
-    rejectionReason: undefined,
-
-    // Notes & attachments
-    internalNotes:  item.remarks,
-    attachments:    [],
-
-    // Meta — createdBy/updatedBy not in backend response
-    createdBy:      '',
-    createdAt:      toISO(item.created_at),
-    updatedBy:      undefined,
-    updatedAt:      toISO(item.updated_at),
-    activity:       [],
+    canEdit:     perms.canUpdate && editable,
+    canSubmit:   perms.canUpdate && editable,
+    canDelete:   perms.canDelete && editable,
+    canDecide:   perms.canApprove && v.status === 'WAITING_APPROVAL' && !isMaker,
+    canMarkPaid: perms.canUpdate && v.type === 'GENERAL' && v.status === 'APPROVED' && !v.paidAt,
+    isMaker,
   }
-}
-
-// ─── DateTime helper (request side) ────────────────────────────────
-/**
- * Convert a date-input value ("YYYY-MM-DD") to a full ISO-8601 DateTime
- * string required by Prisma ("YYYY-MM-DDTHH:mm:ss.sssZ").
- * Returns undefined for empty/null so optional fields are cleanly omitted.
- */
-function dateInputToISO(dateStr: string | undefined | null): string | undefined {
-  if (!dateStr) return undefined
-  if (dateStr.includes('T')) return dateStr
-  return `${dateStr}T00:00:00.000Z`
-}
-
-// ─── Create payload mapper ────────────────────────────────────────
-/**
- * Map frontend CreateVoucherPayload → BackendCreateVoucherPayload.
- *
- * @param payload   Frontend form data (camelCase)
- * @param status    'DRAFT' for Save Draft, 'PENDING' for Submit — required by backend
- */
-export function mapCreateVoucherPayload(
-  payload: CreateVoucherPayload,
-  status: BackendVoucherStatus = 'DRAFT',
-): BackendCreateVoucherPayload {
-  return {
-    // Required fields
-    rfi_id:         payload.rfiId,               // was invoice_id — Voucher now originates from an approved RFI
-    voucher_number: payload.voucherNumber,       // user-entered; backend does not auto-generate this
-    voucher_date:   new Date().toISOString(),    // today as ISO DateTime
-    payment_type:   payload.paymentType,
-    status,
-    remarks:        payload.internalNotes?.trim() || '-', // required; default '-' if empty
-
-    // Optional — amount & currency
-    currency:       payload.currency       || undefined,
-    amount:         payload.amount         ?? undefined,
-
-    // Optional — bank details (snake_case)
-    bank_name:      payload.bankName       || undefined,
-    bank_branch:    payload.bankBranch     || undefined,
-    account_number: payload.accountNumber  || undefined,
-    account_name:   payload.accountName    || undefined,
-    swift_code:     payload.swiftCode      || undefined,
-
-    // Optional — dates (must be ISO DateTime)
-    processing_date: dateInputToISO(payload.processingDate),
-
-    // Optional — approval
-    approval_pic:    payload.approvalPIC    || undefined,
-    approval_notes:  payload.approvalNotes  || undefined,
-  }
-}
-
-// ─── Update payload mapper ────────────────────────────────────────
-/**
- * Map frontend UpdateVoucherPayload → BackendUpdateVoucherPayload.
- * Only includes fields that are explicitly set (PATCH semantics).
- */
-export function mapUpdateVoucherPayload(
-  payload: UpdateVoucherPayload,
-): BackendUpdateVoucherPayload {
-  const result: BackendUpdateVoucherPayload = {}
-
-  if (payload.rfiId        != null) result.rfi_id         = payload.rfiId
-  if (payload.paymentType  != null) result.payment_type   = payload.paymentType
-  if (payload.status       != null) result.status         = payload.status
-  if (payload.currency     != null) result.currency       = payload.currency
-  if (payload.amount       != null) result.amount         = payload.amount
-
-  // remarks: always include if internalNotes is present (even empty string → '-')
-  if (payload.internalNotes != null) {
-    result.remarks = payload.internalNotes.trim() || '-'
-  }
-
-  // Bank (only send if truthy — avoids wiping stored values with empty strings)
-  if (payload.bankName      ) result.bank_name      = payload.bankName
-  if (payload.bankBranch    ) result.bank_branch    = payload.bankBranch
-  if (payload.accountNumber ) result.account_number = payload.accountNumber
-  if (payload.accountName   ) result.account_name   = payload.accountName
-  if (payload.swiftCode     ) result.swift_code     = payload.swiftCode
-
-  // DateTime fields
-  if (payload.processingDate) {
-    result.processing_date = dateInputToISO(payload.processingDate)
-  }
-
-  // Approval
-  if (payload.approvalPIC   ) result.approval_pic   = payload.approvalPIC
-  if (payload.approvalNotes ) result.approval_notes = payload.approvalNotes
-
-  return result
 }

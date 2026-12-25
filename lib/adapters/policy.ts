@@ -189,6 +189,7 @@ export function mapPolicyQueryParams(filters: PolicyFilters & { page?: number; p
   if (filters.search) params.q = filters.search
   if (filters.status === 'POLICY_ISSUED' || filters.status === 'PLACEMENT_COMPLETED') params.status = filters.status
   if (filters.insuranceType) params.insuranceTypeId = filters.insuranceType
+  if (filters.quotationId) params.quotationId = filters.quotationId
   if (filters.page) params.page = filters.page
   if (filters.pageSize) params.limit = filters.pageSize
   return params

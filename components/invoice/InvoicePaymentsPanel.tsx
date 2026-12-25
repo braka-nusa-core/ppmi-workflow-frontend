@@ -6,7 +6,9 @@ import { Plus, TrendingUp } from 'lucide-react'
 import { fetchPaymentList } from '@/lib/api/payment'
 import { Button } from '@/components/ui/Button'
 import { LoadingSkeleton } from '@/components/feedback/LoadingSkeleton'
-import { formatCurrency } from '@/lib/format'
+import { formatCurrency, formatDate } from '@/lib/format'
+import { PaymentStatusBadge } from '@/components/payment/PaymentStatusBadge'
+import { VerificationBadge } from '@/components/payment/VerificationBadge'
 import type { InvoiceDetail } from '@/types/invoice'
 
 interface InvoicePaymentsPanelProps {
@@ -18,7 +20,7 @@ export function InvoicePaymentsPanel({ invoice }: InvoicePaymentsPanelProps) {
 
   const { data: result, isLoading } = useQuery({
     queryKey: ['payment-list', invoice.id],
-    queryFn: () => fetchPaymentList(invoice.id),
+    queryFn: () => fetchPaymentList(invoice.id, { invoiceNumber: invoice.invoiceNumber, currency: invoice.currency, status: invoice.status }),
   })
 
   const summary = result?.summary
@@ -68,8 +70,41 @@ export function InvoicePaymentsPanel({ invoice }: InvoicePaymentsPanelProps) {
         {/* Payment history table */}
         {isLoading ? (
           <div className="py-8 text-center"><LoadingSkeleton /></div>
+        ) : (result?.data.length ?? 0) === 0 ? (
+          <div className="text-center py-8 text-[#7a8fa3]">No payments recorded yet</div>
         ) : (
-          <div className="text-center py-8 text-[#7a8fa3]">Payment history will display once payments are recorded</div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-[12px]">
+              <thead>
+                <tr className="text-left text-[10px] uppercase tracking-wider text-[#7a8fa3]">
+                  <th className="py-2 pr-3 font-semibold">Receipt</th>
+                  <th className="py-2 pr-3 font-semibold">Date</th>
+                  <th className="py-2 pr-3 font-semibold text-right">Amount</th>
+                  <th className="py-2 pr-3 font-semibold">Status</th>
+                  <th className="py-2 font-semibold">Verification</th>
+                </tr>
+              </thead>
+              <tbody>
+                {result!.data.map((p) => (
+                  <tr key={p.id} className="border-t border-[#edf1f5] cursor-pointer hover:bg-[#f7f9fb]"
+                      onClick={() => router.push(`/dashboard/payment/${p.id}`)}>
+                    <td className="py-2 pr-3 text-[#123d6b]">{p.docNumber}</td>
+                    <td className="py-2 pr-3">{p.createdAt ? formatDate(p.createdAt) : '—'}</td>
+                    <td className="py-2 pr-3 text-right font-medium">{formatCurrency(p.paidAmount, invoice.currency)}</td>
+                    <td className="py-2 pr-3">
+                      <PaymentStatusBadge status={p.paymentStatus} />
+                      {p.pendingApproval && (
+                        <span className="ml-1.5 inline-flex px-2 py-0.5 rounded text-[11px] font-medium border bg-[#fdf7ed] text-[#7a5000] border-[#f0cd7a]">
+                          {p.pendingApproval.action === 'INCOMING_REFUND' ? 'Refund' : 'Deletion'} pending approval
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2"><VerificationBadge status={p.verificationStatus} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </section>

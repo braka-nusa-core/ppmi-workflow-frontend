@@ -28,7 +28,7 @@ const CARDS: SummaryCard[] = [
     value:       142,
     subtext:     '18 active this month',
     icon:        FileText,
-    href:        ROUTES.qs.list,
+    href:        ROUTES.quotations.list,
     accentColor: 'navy',
   },
   {

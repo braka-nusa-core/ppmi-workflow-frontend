@@ -37,3 +37,14 @@ export const QUOTATION_STATUS_BADGE_VARIANT: Record<
 export function getQuotationStatusLabel(status: QuotationStatus): string {
   return QUOTATION_STATUS_LABELS[status] ?? status
 }
+
+/**
+ * Backend (placement.service.ts PLACEMENT_STATUSES): Leader/Member + shares may be set while the quotation is
+ * INSURANCE_APPROVED (before the policy exists) or POLICY_ISSUED. Business order: placement shares first → official
+ * policy → Policy Placement completed → Insurance Voucher → RFI → Invoice.
+ */
+export const PLACEMENT_VISIBLE_STATUSES = ['INSURANCE_APPROVED', 'POLICY_ISSUED'] as const
+
+export function isPlacementVisible(status: string | undefined): boolean {
+  return !!status && (PLACEMENT_VISIBLE_STATUSES as readonly string[]).includes(status)
+}

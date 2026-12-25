@@ -34,6 +34,8 @@ const VERIFICATION_BADGE: Record<PaymentVerificationStatus, { label: string; bg:
   UNVERIFIED: { label: 'Awaiting verification', bg: '#fdf7ed', text: '#7a5000', border: '#f0cd7a' },
   FLAGGED:    { label: 'Flagged',               bg: '#fdecea', text: '#8c1f1f', border: '#f0a0a0' },
   VERIFIED:   { label: 'Verified',              bg: '#eaf6f0', text: '#1a5c38', border: '#96d6b4' },
+  PENDING:    { label: 'Pending verification',  bg: '#fdf7ed', text: '#7a5000', border: '#f0cd7a' },
+  REJECTED:   { label: 'Rejected',              bg: '#fdecea', text: '#8c1f1f', border: '#f0a0a0' },
 }
 
 function VerificationBadge({ status }: { status: PaymentVerificationStatus }) {

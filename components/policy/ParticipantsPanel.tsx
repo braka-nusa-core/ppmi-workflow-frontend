@@ -5,10 +5,12 @@
 // The backend (PUT quotations/:id/placement) takes the WHOLE participant set at once and only accepts a complete one:
 // exactly one LEADER, each company once, shares > 0, total exactly 100.00. So placement is edited as one draft —
 // not leader / member one by one — and saved with a single PUT. The panel is only editable once the policy has been
-// issued and until the placement is completed (Blueprint §4); it never appears on an INSURANCE_APPROVED quotation.
+// Correction (meeting 18 Nov 2026): leader/member and shares are decided FIRST, so the same panel is also
+// used on an INSURANCE_APPROVED quotation (no policy yet — see QuotationPlacementPanel) and stays editable on a
+// POLICY_ISSUED policy until the placement is completed. Validation is run before anything is sent to the API.
 
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { Plus, Trash2, ShieldCheck, CheckCircle2, AlertTriangle, Pencil } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { useToast } from '@/context/ToastContext'
@@ -16,12 +18,20 @@ import { useInsuranceCompanies } from '@/hooks/useInsuranceCompanies'
 import { replacePlacement, validatePlacement } from '@/lib/api/policy'
 import { apiErrorMessage } from '@/lib/api/errorMessage'
 import { placementIssues, placementTotal, type PlacementDraftRow } from '@/lib/validations/policy'
-import type { ParticipantRole, PolicyDocument, ValidatePlacementResult } from '@/types/policy'
+import type { ParticipantRole, PolicyParticipant, ValidatePlacementResult } from '@/types/policy'
 
 interface ParticipantsPanelProps {
-  policy:   PolicyDocument
+  quotationId:  string
+  participants: PolicyParticipant[]
+  totalShare:   number
+  /** The backend accepts a placement PUT while the quotation is INSURANCE_APPROVED or its policy POLICY_ISSUED (not yet completed). */
+  open:         boolean
   /** policy:create — the permission PUT /quotations/:id/placement requires. */
-  canEdit:  boolean
+  canEdit:      boolean
+  /** Present once a policy exists; enables "Validate Placement" (GET /policies/:id → isComplete). */
+  policyId?:    string
+  /** Called after a successful save so the caller can refresh its queries. */
+  onSaved:      () => void
 }
 
 interface DraftRow { key: string; insuranceCompanyId: string; role: ParticipantRole; share: string }
@@ -29,16 +39,15 @@ interface DraftRow { key: string; insuranceCompanyId: string; role: ParticipantR
 let seq = 0
 const newKey = () => `row-${++seq}`
 
-const toDraft = (policy: PolicyDocument): DraftRow[] =>
-  policy.participants.length
-    ? policy.participants.map((p) => ({ key: newKey(), insuranceCompanyId: p.insuranceCompanyId, role: p.role, share: String(p.sharePercentage) }))
+const toDraft = (participants: PolicyParticipant[]): DraftRow[] =>
+  participants.length
+    ? participants.map((p) => ({ key: newKey(), insuranceCompanyId: p.insuranceCompanyId, role: p.role, share: String(p.sharePercentage) }))
     : [{ key: newKey(), insuranceCompanyId: '', role: 'leader', share: '' }]
 
 const asRows = (rows: DraftRow[]): PlacementDraftRow[] =>
   rows.map((r) => ({ insuranceCompanyId: r.insuranceCompanyId, role: r.role, sharePercentage: r.share.trim() === '' ? undefined : Number(r.share) }))
 
-export function ParticipantsPanel({ policy, canEdit }: ParticipantsPanelProps) {
-  const queryClient = useQueryClient()
+export function ParticipantsPanel({ quotationId, participants, totalShare, open, canEdit, policyId, onSaved }: ParticipantsPanelProps) {
   const { success, error: toastError } = useToast()
 
   const [editing, setEditing] = useState(false)
@@ -47,22 +56,19 @@ export function ParticipantsPanel({ policy, canEdit }: ParticipantsPanelProps) {
 
   const companiesQ = useInsuranceCompanies(editing)
 
-  // Placement is open from the moment the policy exists until it is completed.
-  const placementOpen = policy.status === 'POLICY_ISSUED' || policy.status === 'PLACEMENT_IN_PROGRESS' || policy.status === 'POLICY_CREATED'
-  const canModify = canEdit && placementOpen
-
-  const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: ['policy-detail', policy.id] })
-    queryClient.invalidateQueries({ queryKey: ['policy-history', policy.id] })
-    queryClient.invalidateQueries({ queryKey: ['policy-list'] })
-  }
+  const canModify = canEdit && open
 
   const saveMutation = useMutation({
-    mutationFn: () => replacePlacement(policy.quotationId, rows.map((r) => ({
-      insuranceCompanyId: r.insuranceCompanyId, role: r.role, sharePercentage: Number(r.share),
-    }))),
+    mutationFn: () => {
+      // Same rules as the backend (replacePlacementSchema) — nothing invalid is ever sent.
+      const issues = placementIssues(asRows(rows))
+      if (issues.length > 0) return Promise.reject(new Error(issues[0]))
+      return replacePlacement(quotationId, rows.map((r) => ({
+        insuranceCompanyId: r.insuranceCompanyId, role: r.role, sharePercentage: Number(r.share),
+      })))
+    },
     onSuccess: () => {
-      invalidate()
+      onSaved()
       success('Placement Saved', 'The leader and members have been saved.')
       setEditing(false); setValidation(null)
     },
@@ -70,12 +76,12 @@ export function ParticipantsPanel({ policy, canEdit }: ParticipantsPanelProps) {
   })
 
   const validateMutation = useMutation({
-    mutationFn: () => validatePlacement(policy.id),
+    mutationFn: () => validatePlacement(policyId as string),
     onSuccess: (result) => setValidation(result),
     onError: (err) => toastError('Validation failed', apiErrorMessage(err, 'Could not validate the placement. Please try again.')),
   })
 
-  const startEdit = () => { setRows(toDraft(policy)); setValidation(null); setEditing(true) }
+  const startEdit = () => { setRows(toDraft(participants)); setValidation(null); setEditing(true) }
   const patch = (key: string, p: Partial<DraftRow>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...p } : r)))
   const draftIssues = editing ? placementIssues(asRows(rows)) : []
   const draftTotal  = editing ? placementTotal(asRows(rows)) : 0
@@ -83,7 +89,7 @@ export function ParticipantsPanel({ policy, canEdit }: ParticipantsPanelProps) {
   const companyOptions = (current: string) =>
     (companiesQ.data ?? []).filter((c) => c.id === current || !rows.some((r) => r.insuranceCompanyId === c.id))
 
-  const shownTotal = editing ? draftTotal : (policy.totalShare ?? 0)
+  const shownTotal = editing ? draftTotal : totalShare
 
   return (
     <div className="card" data-testid="placement-panel">
@@ -114,7 +120,7 @@ export function ParticipantsPanel({ policy, canEdit }: ParticipantsPanelProps) {
             </tr>
           </thead>
           <tbody>
-            {!editing && policy.participants.length === 0 && (
+            {!editing && participants.length === 0 && (
               <tr>
                 <td colSpan={4} className="text-center text-[12px] text-[#7a8fa3] py-6">
                   {canModify ? 'No leader or members yet. Use Edit Placement to add them.' : 'No leader or members added yet.'}
@@ -122,7 +128,7 @@ export function ParticipantsPanel({ policy, canEdit }: ParticipantsPanelProps) {
               </tr>
             )}
 
-            {!editing && policy.participants.map((p) => (
+            {!editing && participants.map((p) => (
               <tr key={p.id}>
                 <td>
                   <span className={
@@ -202,7 +208,7 @@ export function ParticipantsPanel({ policy, canEdit }: ParticipantsPanelProps) {
               </Button>
             </>
           ) : (
-            canEdit && (
+            canEdit && policyId && (
               <Button variant="secondary" size="sm" loading={validateMutation.isPending} onClick={() => validateMutation.mutate()}>
                 Validate Placement
               </Button>

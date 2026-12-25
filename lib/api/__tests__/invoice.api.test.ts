@@ -1,183 +1,123 @@
-// Invoice API tests
+// Invoice API against a mocked HTTP client with the REAL `{ success, data }` + `_id` wire shape
+// (invoices.controller.ts, invoice-installments.controller.ts). Mock tests only — not a live backend verification.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { fetchInvoiceDraft, createInvoice, fetchInvoiceList, fetchInvoiceDetail, updateInvoice, previewInvoice } from '@/lib/api/invoice'
-import * as client from '@/lib/api/client'
 
-vi.mock('@/lib/api/client')
+const h = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), del: vi.fn() }))
+vi.mock('@/lib/api/client', () => h)
 
-describe('Invoice API', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-  })
+import {
+  fetchInvoiceDraft, previewInvoice, createInvoice, fetchInvoiceList, fetchInvoiceDetail, updateInvoice,
+  fetchInvoiceInstallments, replaceInvoiceInstallments, generateInvoiceInstallments, deleteInvoiceInstallments,
+} from '@/lib/api/invoice'
 
-  describe('fetchInvoiceDraft', () => {
-    it('calls GET /request-invoices/:id/invoice-draft', async () => {
-      const mockDraft = {
-        requestInvoiceId: 'rfi-1',
-        policyId: 'pol-1',
-        quotationId: 'qs-1',
-        invoiceNumber: 'INV-001',
-        issueDate: '2026-12-06',
-        dueDate: '2026-12-20',
-        currency: 'IDR' as const,
-        billToName: 'Test Client',
-        items: [],
-        grossPremium: '1000000',
-        balanceDue: '1000000',
-        amountInWords: 'one million',
-      }
-      vi.mocked(client.get).mockResolvedValue(mockDraft)
+const sched = {
+  invoiceId: 'i1', currency: 'IDR', balanceDue: '1000.00', paidAmount: '0.00', scheduledTotal: '1000.00', isBalanced: true,
+  installments: [{ _id: 'n1', installmentOrder: 1, dueDate: '2026-12-31T00:00:00.000Z', amount: '1000.00', paidAmount: '0.00',
+    outstanding: '1000.00', status: 'UNPAID', isOverdue: false }],
+}
 
-      const result = await fetchInvoiceDraft('rfi-1')
+describe('Invoice API (real backend contract)', () => {
+  beforeEach(() => vi.clearAllMocks())
 
-      expect(client.get).toHaveBeenCalledWith('/request-invoices/rfi-1/invoice-draft')
-      expect(result).toEqual(mockDraft)
+  describe('draft (one invoice per vessel)', () => {
+    it('GET …/invoice-draft without vesselId sends no query', async () => {
+      h.get.mockResolvedValueOnce({ success: true, data: { requestInvoiceId: 'r1', vesselId: 'v1', vesselName: 'MV A', vessels: [] } })
+      const d = await fetchInvoiceDraft('r1')
+      expect(h.get).toHaveBeenCalledWith('/request-invoices/r1/invoice-draft', { params: undefined })
+      expect(d.vesselId).toBe('v1')
+    })
+    it('passes ?vesselId and maps vessel candidates (_id → id)', async () => {
+      h.get.mockResolvedValueOnce({ success: true, data: { requestInvoiceId: 'r1', vesselId: 'v2', vesselName: 'MV B',
+        vessels: [{ vesselId: 'v1', name: 'MV A', invoiceId: 'i1', invoiceNumber: 'INV-1' }, { vesselId: 'v2', name: 'MV B', invoiceId: null, invoiceNumber: null }] } })
+      const d = await fetchInvoiceDraft('r1', 'v2')
+      expect(h.get).toHaveBeenCalledWith('/request-invoices/r1/invoice-draft', { params: { vesselId: 'v2' } })
+      expect(d.vessels[0]).toMatchObject({ vesselId: 'v1', invoiceNumber: 'INV-1' })
+      expect(d.vessels[1].invoiceId).toBeNull()
     })
   })
 
-  describe('previewInvoice', () => {
-    it('calls POST /invoices/preview', async () => {
-      const payload = {
-        issueDate: new Date('2026-12-06'),
-        currency: 'IDR' as const,
-        billToName: 'Test Client',
-        items: [{ description: 'Premium' }],
-      }
-      const mockPreview = {
-        items: [{ description: 'Premium' }],
-        grossPremium: '1000000',
-        balanceDue: '1000000',
-        amountInWords: 'one million',
-      }
-      vi.mocked(client.post).mockResolvedValue(mockPreview)
-
-      const result = await previewInvoice(payload)
-
-      expect(client.post).toHaveBeenCalledWith('/invoices/preview', payload)
-      expect(result).toEqual(mockPreview)
-    })
+  it('preview: POST /invoices/preview and opens the envelope', async () => {
+    h.post.mockResolvedValueOnce({ success: true, data: { grossPremium: '10.00', items: [] } })
+    expect((await previewInvoice({} as never)).grossPremium).toBe('10.00')
+    expect(h.post).toHaveBeenCalledWith('/invoices/preview', {})
   })
 
   describe('createInvoice', () => {
-    it('calls POST /request-invoices/:id/invoices', async () => {
-      const payload = {
-        issueDate: new Date('2026-12-06'),
-        currency: 'IDR' as const,
-        billToName: 'Test Client',
-        items: [{ description: 'Premium' }],
-      }
-      const mockInvoice = {
-        id: 'inv-1',
-        requestInvoiceId: 'rfi-1',
-        invoiceNumber: 'INV-001',
-        status: 'UNPAID' as const,
-        currency: 'IDR' as const,
-        items: [],
-        documents: [],
-        issueDate: '2026-12-06',
-        dueDate: '2026-12-20',
-        createdAt: '2026-12-06',
-        updatedAt: '2026-12-06',
-      }
-      vi.mocked(client.post).mockResolvedValue(mockInvoice)
-
-      const result = await createInvoice('rfi-1', payload)
-
-      expect(client.post).toHaveBeenCalledWith('/request-invoices/rfi-1/invoices', payload)
-      expect(result).toEqual(mockInvoice)
+    it('POST /request-invoices/:id/invoices with the vessel and maps the id', async () => {
+      h.post.mockResolvedValueOnce({ success: true, data: { _id: 'i9', invoiceNumber: 'INV-9', vesselId: 'v1' } })
+      const inv = await createInvoice('r1', { vesselId: 'v1' } as never)
+      expect(h.post).toHaveBeenCalledWith('/request-invoices/r1/invoices', { vesselId: 'v1' })
+      expect(inv).toMatchObject({ id: 'i9', vesselId: 'v1' })
     })
   })
 
   describe('fetchInvoiceList', () => {
-    it('calls GET /invoices with filters', async () => {
-      const filters = { status: 'UNPAID' as const, page: 1, limit: 50 }
-      const mockResponse = { items: [], total: 0, page: 1, limit: 50 }
-      vi.mocked(client.get).mockResolvedValue(mockResponse)
-
-      const result = await fetchInvoiceList(filters)
-
-      expect(client.get).toHaveBeenCalledWith('/invoices', {
-        params: { status: 'UNPAID', page: '1', limit: '50' },
-      })
-      expect(result).toEqual(mockResponse)
+    it('GET /invoices with filters incl. vesselId', async () => {
+      h.get.mockResolvedValueOnce({ success: true, data: { items: [], total: 0, page: 1, limit: 50 } })
+      await fetchInvoiceList({ status: 'UNPAID', currency: 'USD', q: 'x', requestInvoiceId: 'r1', vesselId: 'v1', page: 2, limit: 10 })
+      expect(h.get).toHaveBeenCalledWith('/invoices', { params: { status: 'UNPAID', currency: 'USD', q: 'x', requestInvoiceId: 'r1', vesselId: 'v1', page: '2', limit: '10' } })
     })
-
-    it('returns items array in response (not nested in data)', async () => {
-      const mockResponse = {
-        items: [
-          {
-            id: 'inv-1',
-            requestInvoiceId: 'rfi-1',
-            invoiceNumber: 'INV-001',
-            status: 'UNPAID' as const,
-            currency: 'IDR' as const,
-            issueDate: '2026-12-06',
-            dueDate: '2026-12-20',
-            createdAt: '2026-12-06',
-          },
-        ],
-        total: 1,
-        page: 1,
-        limit: 50,
-      }
-      vi.mocked(client.get).mockResolvedValue(mockResponse)
-
-      const result = await fetchInvoiceList()
-
-      expect(result).toHaveProperty('items')
-      expect(result.items).toBeInstanceOf(Array)
-      expect(result.items.length).toBe(1)
-      expect(result.total).toBe(1)
+    it('opens the envelope and maps _id of items', async () => {
+      h.get.mockResolvedValueOnce({ success: true, data: { items: [{ _id: 'i1', invoiceNumber: 'INV-1' }], total: 1, page: 1, limit: 50 } })
+      const res = await fetchInvoiceList()
+      expect(res.items[0]).toMatchObject({ id: 'i1', invoiceNumber: 'INV-1' })
+      expect(res.total).toBe(1)
+    })
+    it('tolerates an envelope without data', async () => {
+      h.get.mockResolvedValueOnce({ success: true })
+      expect((await fetchInvoiceList()).items).toEqual([])
     })
   })
 
-  describe('fetchInvoiceDetail', () => {
-    it('calls GET /invoices/:id', async () => {
-      const mockInvoice = {
-        id: 'inv-1',
-        requestInvoiceId: 'rfi-1',
-        invoiceNumber: 'INV-001',
-        status: 'UNPAID' as const,
-        currency: 'IDR' as const,
-        items: [],
-        documents: [],
-        issueDate: '2026-12-06',
-        dueDate: '2026-12-20',
-        createdAt: '2026-12-06',
-        updatedAt: '2026-12-06',
-      }
-      vi.mocked(client.get).mockResolvedValue(mockInvoice)
-
-      const result = await fetchInvoiceDetail('inv-1')
-
-      expect(client.get).toHaveBeenCalledWith('/invoices/inv-1')
-      expect(result).toEqual(mockInvoice)
-    })
+  it('detail: GET /invoices/:id keeps policy.periodStart', async () => {
+    h.get.mockResolvedValueOnce({ success: true, data: { _id: 'i1', policy: { _id: 'p1', periodStart: '2026-12-01T00:00:00.000Z' }, vesselName: 'MV A' } })
+    const inv = await fetchInvoiceDetail('i1')
+    expect(h.get).toHaveBeenCalledWith('/invoices/i1')
+    expect(inv.id).toBe('i1')
+    expect(inv.policy?.periodStart).toBe('2026-12-01T00:00:00.000Z')
   })
 
-  describe('updateInvoice', () => {
-    it('calls PATCH /invoices/:id', async () => {
-      const payload = { billToName: 'Updated Client' }
-      const mockInvoice = {
-        id: 'inv-1',
-        requestInvoiceId: 'rfi-1',
-        invoiceNumber: 'INV-001',
-        status: 'UNPAID' as const,
-        currency: 'IDR' as const,
-        billToName: 'Updated Client',
-        items: [],
-        documents: [],
-        issueDate: '2026-12-06',
-        dueDate: '2026-12-20',
-        createdAt: '2026-12-06',
-        updatedAt: '2026-12-06',
-      }
-      vi.mocked(client.patch).mockResolvedValue(mockInvoice)
+  it('update: PATCH /invoices/:id', async () => {
+    h.patch.mockResolvedValueOnce({ success: true, data: { _id: 'i1' } })
+    await updateInvoice('i1', { notes: 'n' })
+    expect(h.patch).toHaveBeenCalledWith('/invoices/i1', { notes: 'n' })
+  })
 
-      const result = await updateInvoice('inv-1', payload)
-
-      expect(client.patch).toHaveBeenCalledWith('/invoices/inv-1', payload)
-      expect(result).toEqual(mockInvoice)
+  describe('installments (max 4)', () => {
+    it('GET /invoices/:id/installments maps rows', async () => {
+      h.get.mockResolvedValueOnce({ success: true, data: sched })
+      const s = await fetchInvoiceInstallments('i1')
+      expect(h.get).toHaveBeenCalledWith('/invoices/i1/installments')
+      expect(s.installments[0]).toMatchObject({ id: 'n1', status: 'UNPAID' })
+      expect(s.isBalanced).toBe(true)
+    })
+    it('PUT sends exact 2-decimal strings and ISO dates', async () => {
+      h.put.mockResolvedValueOnce({ success: true, data: sched })
+      await replaceInvoiceInstallments('i1', [{ dueDate: '2026-12-31', amount: '500' }, { dueDate: '2027-01-31', amount: '500.5', notes: ' x ' }])
+      expect(h.put).toHaveBeenCalledWith('/invoices/i1/installments', { installments: [
+        { dueDate: '2026-12-31T00:00:00.000Z', amount: '500.00' },
+        { dueDate: '2027-01-31T00:00:00.000Z', amount: '500.50', notes: 'x' },
+      ] })
+    })
+    it('refuses 0, 5 rows and more than 2 decimals before sending', async () => {
+      await expect(replaceInvoiceInstallments('i1', [])).rejects.toThrow()
+      await expect(replaceInvoiceInstallments('i1', Array.from({ length: 5 }, () => ({ dueDate: '2026-12-31', amount: '1' })))).rejects.toThrow()
+      await expect(replaceInvoiceInstallments('i1', [{ dueDate: '2026-12-31', amount: '1.005' }])).rejects.toThrow(/2 decimal/)
+      expect(h.put).not.toHaveBeenCalled()
+    })
+    it('generate: POST …/generate { count, startDate? } and refuses count outside 1..4', async () => {
+      h.post.mockResolvedValue({ success: true, data: sched })
+      await generateInvoiceInstallments('i1', 3)
+      await generateInvoiceInstallments('i1', 2, '2026-12-31')
+      expect(h.post).toHaveBeenNthCalledWith(1, '/invoices/i1/installments/generate', { count: 3 })
+      expect(h.post).toHaveBeenNthCalledWith(2, '/invoices/i1/installments/generate', { count: 2, startDate: '2026-12-31T00:00:00.000Z' })
+      await expect(generateInvoiceInstallments('i1', 5)).rejects.toThrow()
+      await expect(generateInvoiceInstallments('i1', 0)).rejects.toThrow()
+    })
+    it('DELETE /invoices/:id/installments', async () => {
+      h.del.mockResolvedValueOnce({ success: true })
+      await deleteInvoiceInstallments('i1')
+      expect(h.del).toHaveBeenCalledWith('/invoices/i1/installments')
     })
   })
 })

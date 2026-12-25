@@ -53,11 +53,11 @@ export function mapRfiDocument(doc: BackendRfiDocument): RfiDocument {
   return {
     id:           doc.id,
     documentType: doc.documentType,
-    fileName:     doc.fileName,
-    url:          doc.url,
-    mimeType:     doc.mimeType,
-    fileSize:     doc.fileSize,
-    uploadedById: doc.uploadedById,
+    fileName:     doc.fileName ?? '',
+    url:          doc.url ?? '',
+    mimeType:     doc.mimeType ?? '',
+    fileSize:     doc.fileSize ?? 0,
+    uploadedById: doc.uploadedById ?? '',
     createdAt:    doc.createdAt,
     updatedAt:    doc.updatedAt,
   }

@@ -1,10 +1,12 @@
 import axios, { type AxiosError, type AxiosRequestConfig } from 'axios'
 import type { ApiError } from '@/types/api'
-import { LS_AUTH_KEY, LS_AUTH_USER_KEY } from '@/config/constants'
+import {
+  LS_AUTH_KEY, LS_AUTH_USER_KEY, API_BASE_URL, API_WRITES_ENABLED, API_WRITES_DISABLED_MESSAGE,
+} from '@/config/constants'
 
 // ─── Centralized Axios Instance ────────────────────────────────────
 const apiClient = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000',
+  baseURL: API_BASE_URL,
   timeout: 30000,
   headers: {
     'Content-Type': 'application/json',
@@ -12,8 +14,23 @@ const apiClient = axios.create({
 })
 
 // ─── Request Interceptor — attach auth token ──────────────────────
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+// The only mutation allowed while writes are disabled: POST /auth/login (the sole /auth route in the backend, app.controller.ts).
+const LOGIN_PATH = '/auth/login'
+
+/** True when a request must be refused because writes are not enabled for this environment. */
+export function isWriteBlocked(method: string | undefined, url: string | undefined, writesEnabled = API_WRITES_ENABLED): boolean {
+  if (writesEnabled) return false
+  if (SAFE_METHODS.has((method ?? 'get').toUpperCase())) return false
+  const path = (url ?? '').replace(/^https?:\/\/[^/]+/i, '').split(/[?#]/)[0]
+  return path !== LOGIN_PATH
+}
+
 apiClient.interceptors.request.use(
   (config) => {
+    if (isWriteBlocked(config.method, config.url)) {
+      return Promise.reject({ status: 0, name: 'WritesDisabled', message: API_WRITES_DISABLED_MESSAGE })
+    }
     if (typeof window !== 'undefined') {
       const token = localStorage.getItem(LS_AUTH_KEY)
       if (token) {

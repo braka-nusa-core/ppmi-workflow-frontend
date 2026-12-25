@@ -1,113 +1,74 @@
 /**
- * Raw backend Outgoing Payment (AP) response/payload types.
- *
- * Backend contract (Phase 4B):
- * - GET /policies/:policyId/outgoing-payments → participant-grouped list
- * - POST /policies/:policyId/outgoing-payments
- * - PATCH /outgoing-payments/:id
- * - POST /outgoing-payments/:id/installments
- * - POST /outgoing-installments/:id/proof
- * - DELETE /outgoing-installments/:id
- *
- * Origin: policyParticipantId (NOT insuranceCompanyId).
+ * Raw backend Outgoing Payment (AP) types — outgoing-payments.controller.ts / .service.ts.
+ * `{ success, data }` envelope; ids `_id` (unwrap → id); Decimal columns are STRINGS.
+ *   GET    /policies/:policyId/outgoing-payments          data: { policyId, invoice, invoices, participants[] }
+ *   POST   /policies/:policyId/outgoing-payments          payment:create   { policyParticipantId, amount, currency?, notes? }
+ *   PATCH  /outgoing-payments/:id                         payment:update   { amount?, currency?, notes? }
+ *   DELETE /outgoing-payments/:id                         payment:update   → { id, deletedInstallments }  (refused if any installment is paid)
+ *   POST   /outgoing-payments/:id/installments            payment:create   { amount, dueDate?, paymentDate?, notes? } (one of the dates; max 4)
+ *   PATCH  /outgoing-installments/:id                     payment:update   { amount?, dueDate?, notes? } (not once paid)
+ *   POST   /outgoing-installments/:id/pay                 payment:update   { paymentDate }
+ *   POST   /outgoing-installments/:id/proof               multipart `file`
+ *   DELETE /outgoing-installments/:id                     body { reason? } — planned: deleted at once; PAID: reason required → approval request
  */
+import type { BackendPendingApproval } from './payment'
 
-// ─── Status ────────────────────────────────────────────────────────
 export type BackendOutgoingPaymentStatus = 'WAITING_PAYMENT' | 'PARTIAL_PAYMENT' | 'FULLY_PAID'
 
-// ─── Installment ───────────────────────────────────────────────────
-export interface BackendOutgoingInstallmentItem {
-  id:               string
+export interface BackendOutgoingInstallment {
+  id:                string
   outgoingPaymentId: string
-  installmentOrder: number
-  amount:           string
-  amountInWords?:   string
-  paymentDate:      string
-  notes?:           string
-  proofUrl?:        string
-  createdAt:        string
+  installmentOrder:  number | null
+  amount:            string | null
+  amountInWords?:    string | null
+  dueDate:           string | null
+  paymentDate:       string | null
+  proofOfPaymentUrl: string | null
+  notes:             string | null
+  isPaid?:           boolean
+  isOverdue?:        boolean
+  pendingApproval?:  BackendPendingApproval | null
+  createdAt:         string
+  updatedAt:         string
 }
 
-// ─── Payment (nested in participant) ──────────────────────────────
-export interface BackendOutgoingPaymentItem {
-  id:                 string
+export interface BackendOutgoingPayment {
+  id:                  string
   policyParticipantId: string
-  amount:             string
-  amountInWords?:     string
-  currency:           string
-  notes?:             string
-  status:             BackendOutgoingPaymentStatus
-  installments:       BackendOutgoingInstallmentItem[]
-  paid:               string
-  createdAt:          string
-  updatedAt:          string
+  amount:              string | null
+  amountInWords?:      string | null
+  currency:            string | null
+  notes:               string | null
+  status:              BackendOutgoingPaymentStatus
+  installments:        BackendOutgoingInstallment[]
+  paid?:               string | null
+  planned?:            string | null
+  createdAt:           string
+  updatedAt:           string
 }
 
-// ─── Insurance Company (nested in participant) ────────────────────
-export interface BackendInsuranceCompanySummary {
-  id:   string
-  code?: string
-  name: string
-}
-
-// ─── Participant (root-level item in list response) ───────────────
-export interface BackendPolicyParticipantWithPayment {
+export interface BackendOutgoingParticipant {
   id:               string
   quotationId:      string
   orderNo:          number
   role:             string
-  share:            number
+  share:            string | number | null
   suggestedAmount:  string | null
-  insuranceCompany: BackendInsuranceCompanySummary
-  outgoingPayment:  BackendOutgoingPaymentItem | null
+  insuranceCompany: { id: string; code?: string; name: string }
+  outgoingPayment:  BackendOutgoingPayment | null
   createdAt:        string
 }
 
-// ─── Invoice summary (in list response) ───────────────────────────
-export interface BackendInvoiceSummary {
-  id:            string
-  invoiceNumber: string
-  currency:      string
-  nettPremium:   string
-}
+export interface BackendInvoiceRef { id: string; invoiceNumber: string; currency: string; nettPremium: string | null }
 
-// ─── List response (policy-scoped) ────────────────────────────────
-export interface BackendOutgoingPaymentListResponse {
+export interface BackendOutgoingPaymentListData {
   policyId:     string
-  invoice:      BackendInvoiceSummary | null
-  participants: BackendPolicyParticipantWithPayment[]
+  invoice:      BackendInvoiceRef | null
+  invoices?:    BackendInvoiceRef[]
+  participants: BackendOutgoingParticipant[]
 }
 
-// ─── Create payload ──────────────────────────────────────────────
-/**
- * POST /policies/:policyId/outgoing-payments
- * { policyParticipantId, amount, currency?, notes? }
- */
-export interface BackendCreateOutgoingPaymentPayload {
-  policyParticipantId: string
-  amount:              number
-  currency?:           string
-  notes?:              string
-}
-
-// ─── Update payload ──────────────────────────────────────────────
-/**
- * PATCH /outgoing-payments/:id
- * { amount?, currency?, notes? }
- */
-export interface BackendUpdateOutgoingPaymentPayload {
-  amount?:   number
-  currency?: string
-  notes?:    string | null
-}
-
-// ─── Create installment payload ──────────────────────────────────
-/**
- * POST /outgoing-payments/:id/installments
- * { amount, paymentDate, notes? }
- */
-export interface BackendCreateOutgoingInstallmentPayload {
-  amount:       number
-  paymentDate:  string
-  notes?:       string
-}
+export interface BackendCreateOutgoingPaymentPayload { policyParticipantId: string; amount: string; currency?: string; notes?: string }
+export interface BackendUpdateOutgoingPaymentPayload { amount?: string; currency?: string; notes?: string | null }
+export interface BackendCreateOutgoingInstallmentPayload { amount: string; dueDate?: string; paymentDate?: string; notes?: string }
+export interface BackendUpdateOutgoingInstallmentPayload { amount?: string; dueDate?: string; notes?: string | null }

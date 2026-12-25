@@ -103,7 +103,12 @@ export interface QuotationSurveyorEntry {
 // nullable/optional on the backend — represented as such here, not
 // forced required for form convenience.
 
+/** Backend VoyageType (quotations.validation.ts): classifies the quotation; UNDER_VOYAGE | SINGLE_VOYAGE. */
+export type QuotationVoyageType = 'UNDER_VOYAGE' | 'SINGLE_VOYAGE'
+
 export interface Quotation {
+  /** Present on every quotation row; null/absent = not set. */
+  voyageType?: QuotationVoyageType | null
   id:              string
   quotationNumber: string
   clientId:        string
@@ -426,7 +431,7 @@ export type CreateQuotationPayload =
 /** Mirrors updateQuotationSchema — every field optional, no clientId/client XOR constraint. */
 export type UpdateQuotationPayload = Partial<
   CreateQuotationBaseFields & { clientId: string }
->
+> & { /** null clears it (PATCH /quotations/:id) */ voyageType?: QuotationVoyageType | null }
 
 /** Mirrors actionNoteSchema — used by submit/approve/reject/request-revision/insurance-approve/insurance-revision. */
 export interface ActionNotePayload {

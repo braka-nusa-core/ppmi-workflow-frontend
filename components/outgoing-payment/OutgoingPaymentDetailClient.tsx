@@ -1,18 +1,29 @@
 'use client'
 
 import { useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Plus, Upload, Trash2, Download } from 'lucide-react'
-import { fetchOutgoingPaymentDetail, createOutgoingInstallment, deleteOutgoingInstallment } from '@/lib/api/outgoingPayment'
+import { ArrowLeft, Plus, Upload, Trash2, Download, CheckCircle2, Clock } from 'lucide-react'
+import {
+  fetchOutgoingPaymentDetail, createOutgoingInstallment, deleteOutgoingInstallment,
+  payOutgoingInstallment, uploadOutgoingInstallmentProof,
+} from '@/lib/api/outgoingPayment'
 import { Button } from '@/components/ui/Button'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { LoadingSkeleton } from '@/components/feedback/LoadingSkeleton'
 import { ErrorState } from '@/components/feedback/ErrorState'
+import { ConfirmDialog } from '@/components/modal/ConfirmDialog'
+import { ReasonDialog } from '@/components/modal/ReasonDialog'
+import { BaseModal, ModalHeader, ModalBody, ModalFooter } from '@/components/modal/BaseModal'
 import { formatCurrency, formatDate } from '@/lib/format'
+import { apiErrorMessage } from '@/lib/api/errorMessage'
+import { usePaymentPermissions } from '@/hooks/usePaymentPermissions'
 import { useToast } from '@/context/ToastContext'
 import { ROUTES } from '@/config/routes'
-import type { OutgoingPaymentItem, OutgoingInstallmentItem } from '@/types/outgoingPayment'
+import type { OutgoingInstallmentItem } from '@/types/outgoingPayment'
+
+/** Backend (outgoing-payments.service.ts): an outgoing payment can have at most 4 installments. */
+const MAX_INSTALLMENTS = 4
 
 interface OutgoingPaymentDetailClientProps {
   id: string
@@ -22,28 +33,54 @@ export function OutgoingPaymentDetailClient({ id }: OutgoingPaymentDetailClientP
   const router = useRouter()
   const queryClient = useQueryClient()
   const { success, error: toastError } = useToast()
+  const perms = usePaymentPermissions()
+  // The backend has no GET /outgoing-payments/:id — the payment is read from the policy's list, so the policy id is required.
+  const policyId = useSearchParams().get('policyId') ?? ''
   const [showInstallmentForm, setShowInstallmentForm] = useState(false)
+  const [deleting, setDeleting] = useState<OutgoingInstallmentItem | null>(null)
+  const [paying, setPaying] = useState<OutgoingInstallmentItem | null>(null)
+  const [dialogError, setDialogError] = useState<string | null>(null)
 
   const { data: payment, isLoading, isError, refetch } = useQuery({
-    queryKey: ['outgoing-payment-detail', id],
-    queryFn: () => fetchOutgoingPaymentDetail('', id),
+    queryKey: ['outgoing-payment-detail', id, policyId],
+    queryFn: () => fetchOutgoingPaymentDetail(policyId, id),
+    enabled: !!policyId,
   })
 
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ['outgoing-payment-detail', id] })
+    queryClient.invalidateQueries({ queryKey: ['outgoing-payment-list'] })
+    queryClient.invalidateQueries({ queryKey: ['payment-approvals'] })
+  }
+  const closeDialogs = () => { setDeleting(null); setPaying(null); setDialogError(null) }
+
+  // PLANNED installment → deleted at once. PAID installment → needs a reason and becomes an approval request.
   const deleteMutation = useMutation({
-    mutationFn: (installmentId: string) => deleteOutgoingInstallment(installmentId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['outgoing-payment-detail', id] })
-      success('Deleted', 'Installment removed successfully.')
+    mutationFn: (v: { installment: OutgoingInstallmentItem; reason?: string }) => deleteOutgoingInstallment(v.installment.id, v.reason),
+    onSuccess: (res) => {
+      refresh(); closeDialogs()
+      if (res.deleted) success('Deleted', 'Planned installment removed.')
+      else success('Deletion Requested', 'Waiting for Head of Finance approval.')
     },
-    onError: () => {
-      toastError('Delete failed', 'Could not delete the installment.')
-    },
+    onError: (e) => setDialogError(apiErrorMessage(e, 'Could not delete the installment.')),
+  })
+  const payMutation = useMutation({
+    mutationFn: (v: { installment: OutgoingInstallmentItem; date: string }) => payOutgoingInstallment(v.installment.id, v.date),
+    onSuccess: () => { refresh(); closeDialogs(); success('Installment Paid', 'The payment date has been recorded.') },
+    onError: (e) => setDialogError(apiErrorMessage(e, 'Could not mark the installment as paid.')),
+  })
+  const proofMutation = useMutation({
+    mutationFn: (v: { installmentId: string; file: File }) => uploadOutgoingInstallmentProof(v.installmentId, v.file),
+    onSuccess: () => { refresh(); success('Proof Uploaded', 'Proof of payment saved.') },
+    onError: (e) => toastError('Upload failed', apiErrorMessage(e, 'Could not upload the proof.')),
   })
 
-  const handleDeleteInstallment = (installment: OutgoingInstallmentItem) => {
-    if (window.confirm(`Delete installment of ${formatCurrency(parseFloat(installment.amount))}?`)) {
-      deleteMutation.mutate(installment.id)
-    }
+  if (!policyId) {
+    return (
+      <div className="page-container flex items-center justify-center min-h-[400px]">
+        <ErrorState message="Open this payment from the Outgoing Payment list — the policy is missing from the link." onRetry={() => router.push(ROUTES.outgoingPayment.list)} />
+      </div>
+    )
   }
 
   if (isLoading) {
@@ -134,64 +171,81 @@ export function OutgoingPaymentDetailClient({ id }: OutgoingPaymentDetailClientP
           {/* Installments */}
           <div className="card">
             <div className="card-header flex items-center justify-between">
-              <h3 className="text-base font-semibold">Installments</h3>
-              <Button size="sm" onClick={() => setShowInstallmentForm(!showInstallmentForm)}>
-                <Plus className="w-4 h-4 mr-2" />
-                Add Installment
-              </Button>
+              <h3 className="text-base font-semibold">Installments ({payment.installments.length}/{MAX_INSTALLMENTS})</h3>
+              {perms.canCreate && payment.installments.length < MAX_INSTALLMENTS && (
+                <Button size="sm" onClick={() => setShowInstallmentForm(!showInstallmentForm)}>
+                  <Plus className="w-4 h-4 mr-2" />
+                  Add Installment
+                </Button>
+              )}
             </div>
             <div className="card-body">
               {showInstallmentForm && (
                 <InstallmentForm
                   paymentId={id}
+                  policyId={policyId}
                   maxAmount={remainingAmount}
                   currency={currency}
-                  onSuccess={() => {
-                    setShowInstallmentForm(false)
-                    refetch()
-                  }}
+                  onSuccess={() => { setShowInstallmentForm(false); refetch() }}
                   onCancel={() => setShowInstallmentForm(false)}
                 />
               )}
 
               {payment.installments.length === 0 ? (
-                <p className="text-center text-muted-foreground py-8">No installments recorded yet</p>
+                <p className="text-center text-muted-foreground py-8">No installments yet</p>
               ) : (
                 <div className="space-y-3">
                   {payment.installments.map((installment) => (
                     <div key={installment.id} className="flex items-center justify-between p-4 border rounded-lg">
                       <div className="flex-1">
-                        <div className="flex items-center gap-4">
+                        <div className="flex flex-wrap items-center gap-4">
                           <div>
-                            <p className="font-semibold">{formatCurrency(parseFloat(installment.amount), currency)}</p>
-                            <p className="text-sm text-muted-foreground">{formatDate(installment.paymentDate)}</p>
+                            <p className="font-semibold">#{installment.installmentOrder} · {formatCurrency(parseFloat(installment.amount), currency)}</p>
+                            <p className="text-sm text-muted-foreground">
+                              {installment.isPaid
+                                ? `Paid ${installment.paymentDate ? formatDate(installment.paymentDate) : ''}`
+                                : `Due ${installment.dueDate ? formatDate(installment.dueDate) : '—'}`}
+                            </p>
                           </div>
-                          {installment.notes && (
-                            <p className="text-sm text-muted-foreground">— {installment.notes}</p>
+                          {installment.isPaid ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border bg-[#eaf6f0] text-[#1a5c38] border-[#96d6b4]"><CheckCircle2 size={11} />Paid</span>
+                          ) : installment.isOverdue ? (
+                            <span className="inline-flex px-2 py-0.5 rounded text-[11px] font-medium border bg-[#fdecea] text-[#8c1f1f] border-[#f0a0a0]">Overdue</span>
+                          ) : (
+                            <span className="inline-flex px-2 py-0.5 rounded text-[11px] font-medium border bg-[#e8f3fb] text-[#123d6b] border-[#93c4e5]">Planned</span>
                           )}
+                          {installment.pendingApproval && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border bg-[#fdf7ed] text-[#7a5000] border-[#f0cd7a]">
+                              <Clock size={11} />Deletion pending approval
+                            </span>
+                          )}
+                          {installment.notes && <p className="text-sm text-muted-foreground">— {installment.notes}</p>}
                         </div>
-                        {installment.amountInWords && (
-                          <p className="text-xs italic text-muted-foreground mt-1">{installment.amountInWords}</p>
-                        )}
+                        {installment.amountInWords && <p className="text-xs italic text-muted-foreground mt-1">{installment.amountInWords}</p>}
+                        {installment.pendingApproval && <p className="text-xs text-[#7a5000] mt-1">Reason: {installment.pendingApproval.reason}</p>}
                       </div>
                       <div className="flex items-center gap-2">
-                        {installment.proofUrl ? (
-                          <Button variant="ghost" size="sm">
+                        {installment.proofUrl && (
+                          <a href={installment.proofUrl} target="_blank" rel="noreferrer" aria-label="Open proof of payment" className="p-2 rounded hover:bg-[#f1f5f9]">
                             <Download className="w-4 h-4" />
-                          </Button>
-                        ) : (
-                          <Button variant="ghost" size="sm">
-                            <Upload className="w-4 h-4" />
-                          </Button>
+                          </a>
                         )}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleDeleteInstallment(installment)}
-                          disabled={deleteMutation.isPending}
-                        >
-                          <Trash2 className="w-4 h-4 text-red-500" />
-                        </Button>
+                        {perms.canUpdate && (
+                          <>
+                            {!installment.isPaid && (
+                              <Button variant="secondary" size="sm" onClick={() => { setDialogError(null); setPaying(installment) }}>Mark paid</Button>
+                            )}
+                            <label className="inline-flex cursor-pointer p-2 rounded hover:bg-[#f1f5f9]" aria-label="Upload proof of payment">
+                              <Upload className="w-4 h-4" />
+                              <input type="file" accept="application/pdf,image/*" className="hidden"
+                                onChange={(e) => { const f = e.target.files?.[0]; if (f) proofMutation.mutate({ installmentId: installment.id, file: f }); e.target.value = '' }} />
+                            </label>
+                            <Button variant="ghost" size="sm" aria-label="Delete installment" disabled={!!installment.pendingApproval}
+                              onClick={() => { setDialogError(null); setDeleting(installment) }}>
+                              <Trash2 className="w-4 h-4 text-red-500" />
+                            </Button>
+                          </>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -201,18 +255,60 @@ export function OutgoingPaymentDetailClient({ id }: OutgoingPaymentDetailClientP
           </div>
         </div>
       </div>
+
+      {/* Planned installment: plain confirmation. Paid installment: reason + Head of Finance approval. */}
+      <ConfirmDialog
+        open={!!deleting && !deleting.isPaid} onClose={closeDialogs} title="Delete planned installment" variant="danger" confirmLabel="Delete"
+        message={deleting ? `Delete the planned installment of ${formatCurrency(parseFloat(deleting.amount), currency)}?${dialogError ? ` Error: ${dialogError}` : ''}` : ''}
+        loading={deleteMutation.isPending}
+        onConfirm={() => deleting && deleteMutation.mutate({ installment: deleting })}
+      />
+      <ReasonDialog
+        open={!!deleting && deleting.isPaid} onClose={closeDialogs} title="Request deletion of paid installment" submitLabel="Submit request" variant="danger"
+        description="This installment is already paid. It is NOT deleted until the Head of Finance approves the request."
+        loading={deleteMutation.isPending} error={dialogError}
+        onSubmit={(reason) => deleting && deleteMutation.mutate({ installment: deleting, reason })}
+      />
+      <PayDialog
+        installment={paying} currency={currency} loading={payMutation.isPending} error={dialogError} onClose={closeDialogs}
+        onSubmit={(date) => paying && payMutation.mutate({ installment: paying, date })}
+      />
     </>
+  )
+}
+
+function PayDialog({ installment, currency, loading, error, onClose, onSubmit }: {
+  installment: OutgoingInstallmentItem | null; currency: 'IDR' | 'USD'; loading: boolean; error: string | null
+  onClose: () => void; onSubmit: (date: string) => void
+}) {
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10))
+  return (
+    <BaseModal open={!!installment} onClose={onClose} size="sm">
+      <ModalHeader title="Mark installment as paid" onClose={onClose} />
+      <ModalBody>
+        {installment && <p className="text-[12px] text-[#7a8fa3] mb-3">Installment #{installment.installmentOrder} · {formatCurrency(parseFloat(installment.amount), currency)}</p>}
+        <label htmlFor="pay-date" className="block text-[11px] font-semibold uppercase tracking-wider text-[#7a8fa3] mb-1">Payment date *</label>
+        <input id="pay-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-full p-2 border rounded-md" required />
+        {error && <p role="alert" className="text-[12px] text-[#8c1f1f] mt-2">{error}</p>}
+      </ModalBody>
+      <ModalFooter>
+        <Button variant="secondary" size="sm" onClick={onClose} disabled={loading}>Cancel</Button>
+        <Button variant="primary" size="sm" loading={loading} disabled={!date} onClick={() => onSubmit(date)}>Mark paid</Button>
+      </ModalFooter>
+    </BaseModal>
   )
 }
 
 function InstallmentForm({
   paymentId,
+  policyId,
   maxAmount,
   currency,
   onSuccess,
   onCancel,
 }: {
   paymentId: string
+  policyId: string
   maxAmount: number
   currency: 'IDR' | 'USD'
   onSuccess: () => void
@@ -220,73 +316,57 @@ function InstallmentForm({
 }) {
   const queryClient = useQueryClient()
   const { success, error: toastError } = useToast()
-  const [amount, setAmount] = useState<number>(0)
-  const [paymentDate, setPaymentDate] = useState<string>(new Date().toISOString().slice(0, 10))
+  const [amount, setAmount] = useState<string>('')
+  const [dueDate, setDueDate] = useState<string>(new Date().toISOString().slice(0, 10))
+  const [paymentDate, setPaymentDate] = useState<string>('') // optional — empty = only planned
   const [notes, setNotes] = useState<string>('')
 
   const createMutation = useMutation({
-    mutationFn: () => createOutgoingInstallment(paymentId, { amount, paymentDate, notes }),
+    mutationFn: () => createOutgoingInstallment(paymentId, {
+      amount: Number(amount), dueDate: dueDate || undefined, paymentDate: paymentDate || undefined, notes,
+    }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['outgoing-payment-detail', paymentId] })
-      success('Installment Added', 'The installment has been recorded.')
+      queryClient.invalidateQueries({ queryKey: ['outgoing-payment-detail', paymentId, policyId] })
+      queryClient.invalidateQueries({ queryKey: ['outgoing-payment-list'] })
+      success('Installment Added', paymentDate ? 'The installment has been recorded as paid.' : 'The installment has been planned.')
       onSuccess()
     },
-    onError: () => {
-      toastError('Save failed', 'Could not add the installment.')
-    },
+    onError: (e) => toastError('Save failed', apiErrorMessage(e, 'Could not add the installment.')),
   })
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (amount <= 0) {
-      toastError('Invalid amount', 'Amount must be greater than zero.')
-      return
-    }
-    if (amount > maxAmount) {
-      toastError('Amount exceeds remaining', `Maximum amount is ${formatCurrency(maxAmount, currency)}.`)
-      return
-    }
+    const n = Number(amount)
+    if (!(n > 0)) { toastError('Invalid amount', 'Amount must be greater than zero.'); return }
+    if (Math.abs(Math.round(n * 100) / 100 - n) > 1e-9) { toastError('Invalid amount', 'Amount can have at most 2 decimal places.'); return }
+    if (n > maxAmount + 1e-9) { toastError('Amount exceeds remaining', `Maximum amount is ${formatCurrency(maxAmount, currency)}.`); return }
+    if (!dueDate && !paymentDate) { toastError('Date required', 'Enter a due date or a payment date.'); return }
     createMutation.mutate()
   }
 
   return (
     <form onSubmit={handleSubmit} className="p-4 bg-muted/30 rounded-lg mb-4 space-y-4">
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <div>
-          <label className="text-sm font-medium">Amount</label>
-          <input
-            type="number"
-            min="0"
-            step="0.01"
-            max={maxAmount}
-            value={amount}
-            onChange={(e) => setAmount(parseFloat(e.target.value) || 0)}
-            className="w-full p-2 border rounded-md mt-1"
-            placeholder="0.00"
-            required
-          />
+          <label htmlFor="inst-amount" className="text-sm font-medium">Amount</label>
+          <input id="inst-amount" type="number" min="0" step="0.01" max={maxAmount} value={amount}
+            onChange={(e) => setAmount(e.target.value)} className="w-full p-2 border rounded-md mt-1" placeholder="0.00" required />
         </div>
         <div>
-          <label className="text-sm font-medium">Payment Date</label>
-          <input
-            type="date"
-            value={paymentDate}
-            onChange={(e) => setPaymentDate(e.target.value)}
-            className="w-full p-2 border rounded-md mt-1"
-            required
-          />
+          <label htmlFor="inst-due" className="text-sm font-medium">Due Date</label>
+          <input id="inst-due" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="w-full p-2 border rounded-md mt-1" />
         </div>
         <div>
-          <label className="text-sm font-medium">Notes</label>
-          <input
-            type="text"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            className="w-full p-2 border rounded-md mt-1"
-            placeholder="Optional notes"
-          />
+          <label htmlFor="inst-paid" className="text-sm font-medium">Payment Date <span className="font-normal text-muted-foreground">(optional)</span></label>
+          <input id="inst-paid" type="date" value={paymentDate} onChange={(e) => setPaymentDate(e.target.value)} className="w-full p-2 border rounded-md mt-1" />
+        </div>
+        <div>
+          <label htmlFor="inst-notes" className="text-sm font-medium">Notes</label>
+          <input id="inst-notes" type="text" value={notes} onChange={(e) => setNotes(e.target.value)}
+            className="w-full p-2 border rounded-md mt-1" placeholder="Optional notes" />
         </div>
       </div>
+      <p className="text-xs text-muted-foreground">Leave the payment date empty to only plan the installment; mark it as paid later.</p>
       <div className="flex gap-2">
         <Button type="submit" size="sm" disabled={createMutation.isPending}>
           {createMutation.isPending ? 'Saving...' : 'Save Installment'}

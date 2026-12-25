@@ -1,4 +1,5 @@
 import { get, post, patch, del } from '@/lib/api/client'
+import { unwrap, type WireEnvelope } from '@/lib/api/envelope'
 import type {
   PolicyParticipantWithPayment,
   OutgoingPaymentItem,
@@ -7,144 +8,131 @@ import type {
   UpdateOutgoingPaymentPayload,
   CreateOutgoingInstallmentPayload,
   OutgoingPaymentListResponse,
+  UpdateOutgoingInstallmentPayload,
 } from '@/types/outgoingPayment'
 import type {
-  BackendOutgoingPaymentListResponse,
-  BackendOutgoingPaymentItem,
-  BackendOutgoingInstallmentItem,
-  BackendCreateOutgoingPaymentPayload,
-  BackendUpdateOutgoingPaymentPayload,
-  BackendCreateOutgoingInstallmentPayload,
+  BackendOutgoingPaymentListData,
+  BackendOutgoingPayment,
+  BackendOutgoingInstallment,
 } from '@/types/backend/outgoingPayment'
+import type { BackendApprovalRequest } from '@/types/backend/payment'
+import type { PaymentApprovalItem } from '@/types/paymentApproval'
+import { mapApprovalRequest } from '@/lib/adapters/paymentApproval'
 import {
-  adaptPolicyParticipantWithPaymentFromBackend,
   adaptOutgoingPaymentListResponse,
+  adaptOutgoingPayment,
+  adaptInstallment,
   adaptCreateOutgoingPaymentPayload,
   adaptUpdateOutgoingPaymentPayload,
   adaptCreateOutgoingInstallmentPayload,
+  adaptUpdateOutgoingInstallmentPayload,
 } from '@/lib/adapters/outgoingPayment'
+import { dateInputToISO } from '@/lib/adapters/payment'
 
 /**
- * Outgoing Payment (AP) API layer, Phase 4B.
- * Backend contract: policy-scoped, participant-grouped.
- *
- * Endpoints:
- * - GET  /policies/:policyId/outgoing-payments → list (participant-grouped)
- * - POST /policies/:policyId/outgoing-payments → create (one per participant)
- * - PATCH /outgoing-payments/:id → update (amount, currency, notes)
- * - POST /outgoing-payments/:id/installments → create installment
- * - POST /outgoing-installments/:id/proof → upload proof
- * - DELETE /outgoing-installments/:id → soft-delete installment
+ * Outgoing Payment (AP) API — policy-scoped, participant-grouped (outgoing-payments.controller.ts).
+ * See types/backend/outgoingPayment.ts for the route table, permissions and rules.
  */
+const MULTIPART = { headers: { 'Content-Type': 'multipart/form-data' } }
 
 // ─── List ─────────────────────────────────────────────────────────
 /** GET /policies/:policyId/outgoing-payments */
 export async function fetchOutgoingPaymentList(policyId: string): Promise<OutgoingPaymentListResponse> {
-  const backend: BackendOutgoingPaymentListResponse = await get(`/policies/${policyId}/outgoing-payments`)
-  return adaptOutgoingPaymentListResponse(backend)
+  const data = unwrap<BackendOutgoingPaymentListData>(
+    await get<WireEnvelope<BackendOutgoingPaymentListData>>(`/policies/${policyId}/outgoing-payments`),
+  )
+  return adaptOutgoingPaymentListResponse(data)
 }
 
-// ─── Detail ───────────────────────────────────────────────────────
-/** GET /policies/:policyId/outgoing-payments → participant group, extract payment */
+// ─── Detail (derived from the policy list — the backend has no GET /outgoing-payments/:id) ───
 export async function fetchOutgoingPaymentDetail(policyId: string, paymentId: string): Promise<OutgoingPaymentItem> {
   const list = await fetchOutgoingPaymentList(policyId)
-  const payment = list.participants
-    .flatMap(p => p.outgoingPayment ? [p.outgoingPayment] : [])
-    .find(p => p.id === paymentId)
+  const payment = list.participants.flatMap((p) => (p.outgoingPayment ? [p.outgoingPayment] : [])).find((p) => p.id === paymentId)
   if (!payment) throw new Error('Outgoing payment not found')
   return payment
 }
 
-// ─── Create ───────────────────────────────────────────────────────
+// ─── Payment ──────────────────────────────────────────────────────
 /** POST /policies/:policyId/outgoing-payments */
-export async function createOutgoingPayment(
-  policyId: string,
-  payload: CreateOutgoingPaymentPayload
-): Promise<{ id: string }> {
-  const backendPayload: BackendCreateOutgoingPaymentPayload = adaptCreateOutgoingPaymentPayload(payload)
-  const backend: { id: string } = await post(`/policies/${policyId}/outgoing-payments`, backendPayload)
-  return backend
+export async function createOutgoingPayment(policyId: string, payload: CreateOutgoingPaymentPayload): Promise<{ id: string }> {
+  const row = unwrap<BackendOutgoingPayment>(
+    await post<WireEnvelope<BackendOutgoingPayment>>(`/policies/${policyId}/outgoing-payments`, adaptCreateOutgoingPaymentPayload(payload)),
+  )
+  return { id: row.id }
 }
 
-// ─── Update ───────────────────────────────────────────────────────
-/** PATCH /outgoing-payments/:id */
-export async function updateOutgoingPayment(
-  paymentId: string,
-  payload: UpdateOutgoingPaymentPayload
-): Promise<OutgoingPaymentItem> {
-  const backendPayload: BackendUpdateOutgoingPaymentPayload = adaptUpdateOutgoingPaymentPayload(payload)
-  const backend: BackendOutgoingPaymentItem = await patch(`/outgoing-payments/${paymentId}`, backendPayload)
-  // Return the adapted payment directly from backend response
-  return {
-    id:               backend.id,
-    participantId:    backend.policyParticipantId,
-    amount:           backend.amount,
-    currency:         backend.currency,
-    notes:            backend.notes,
-    status:           backend.status,
-    paid:             backend.paid,
-    amountInWords:    backend.amountInWords,
-    installments:     backend.installments.map(inst => ({
-      id:               inst.id,
-      paymentId:        inst.outgoingPaymentId,
-      installmentOrder: inst.installmentOrder,
-      amount:           inst.amount,
-      amountInWords:    inst.amountInWords,
-      paymentDate:      inst.paymentDate,
-      notes:            inst.notes,
-      proofUrl:         inst.proofUrl,
-      createdAt:        inst.createdAt,
-    })),
-    createdAt:        backend.createdAt,
-    updatedAt:        backend.updatedAt,
-  }
+/** PATCH /outgoing-payments/:id (amount/currency are locked once an installment is paid) */
+export async function updateOutgoingPayment(paymentId: string, payload: UpdateOutgoingPaymentPayload): Promise<OutgoingPaymentItem> {
+  const row = unwrap<BackendOutgoingPayment>(
+    await patch<WireEnvelope<BackendOutgoingPayment>>(`/outgoing-payments/${paymentId}`, adaptUpdateOutgoingPaymentPayload(payload)),
+  )
+  return adaptOutgoingPayment({ ...row, installments: row.installments ?? [] })
 }
 
-// ─── Create installment ───────────────────────────────────────────
-/** POST /outgoing-payments/:id/installments */
-export async function createOutgoingInstallment(
-  paymentId: string,
-  payload: CreateOutgoingInstallmentPayload
-): Promise<OutgoingInstallmentItem> {
-  const backendPayload: BackendCreateOutgoingInstallmentPayload = adaptCreateOutgoingInstallmentPayload(payload)
-  const backend: BackendOutgoingInstallmentItem = await post(`/outgoing-payments/${paymentId}/installments`, backendPayload)
-  return {
-    id:               backend.id,
-    paymentId:        backend.outgoingPaymentId,
-    installmentOrder: backend.installmentOrder,
-    amount:           backend.amount,
-    amountInWords:    backend.amountInWords,
-    paymentDate:      backend.paymentDate,
-    notes:            backend.notes,
-    proofUrl:         backend.proofUrl,
-    createdAt:        backend.createdAt,
-  }
+/** DELETE /outgoing-payments/:id — cancels the payment and its planned installments (refused if any is paid). */
+export async function deleteOutgoingPayment(paymentId: string): Promise<{ id: string; deletedInstallments: number }> {
+  return unwrap<{ id: string; deletedInstallments: number }>(
+    await del<WireEnvelope<{ id: string; deletedInstallments: number }>>(`/outgoing-payments/${paymentId}`),
+  )
 }
 
-// ─── Upload proof ─────────────────────────────────────────────────
-/** POST /outgoing-installments/:id/proof */
-export async function uploadOutgoingInstallmentProof(
-  installmentId: string,
-  file: File
-): Promise<{ proofUrl: string }> {
+// ─── Installments ─────────────────────────────────────────────────
+/** POST /outgoing-payments/:id/installments — dueDate or paymentDate required; at most 4 per payment. */
+export async function createOutgoingInstallment(paymentId: string, payload: CreateOutgoingInstallmentPayload): Promise<OutgoingInstallmentItem> {
+  const row = unwrap<BackendOutgoingInstallment>(
+    await post<WireEnvelope<BackendOutgoingInstallment>>(`/outgoing-payments/${paymentId}/installments`, adaptCreateOutgoingInstallmentPayload(payload)),
+  )
+  return adaptInstallment(row)
+}
+
+/** PATCH /outgoing-installments/:id (not once paid) */
+export async function updateOutgoingInstallment(installmentId: string, payload: UpdateOutgoingInstallmentPayload): Promise<OutgoingInstallmentItem> {
+  const row = unwrap<BackendOutgoingInstallment>(
+    await patch<WireEnvelope<BackendOutgoingInstallment>>(`/outgoing-installments/${installmentId}`, adaptUpdateOutgoingInstallmentPayload(payload)),
+  )
+  return adaptInstallment(row)
+}
+
+/** POST /outgoing-installments/:id/pay { paymentDate } — marks a planned installment as paid. */
+export async function payOutgoingInstallment(installmentId: string, paymentDate: string): Promise<OutgoingInstallmentItem> {
+  const iso = dateInputToISO(paymentDate)
+  if (!iso) throw new Error('Payment date is required')
+  const row = unwrap<BackendOutgoingInstallment>(
+    await post<WireEnvelope<BackendOutgoingInstallment>>(`/outgoing-installments/${installmentId}/pay`, { paymentDate: iso }),
+  )
+  return adaptInstallment(row)
+}
+
+/** POST /outgoing-installments/:id/proof (multipart `file`) */
+export async function uploadOutgoingInstallmentProof(installmentId: string, file: File): Promise<{ proofUrl: string }> {
   const formData = new FormData()
   formData.append('file', file)
-  const backend: { proofUrl: string } = await post(`/outgoing-installments/${installmentId}/proof`, formData)
-  return backend
+  const row = unwrap<BackendOutgoingInstallment>(
+    await post<WireEnvelope<BackendOutgoingInstallment>>(`/outgoing-installments/${installmentId}/proof`, formData, MULTIPART),
+  )
+  return { proofUrl: row.proofOfPaymentUrl ?? '' }
 }
 
-// ─── Delete installment ───────────────────────────────────────────
-/** DELETE /outgoing-installments/:id */
-export async function deleteOutgoingInstallment(installmentId: string): Promise<void> {
-  await del(`/outgoing-installments/${installmentId}`)
+export type DeleteInstallmentResult =
+  | { deleted: true; approvalRequest: null }
+  | { deleted: false; approvalRequest: PaymentApprovalItem }
+
+/**
+ * DELETE /outgoing-installments/:id — a PLANNED installment is deleted at once (no reason needed);
+ * a PAID one needs a `reason` and becomes an approval request for the head of Finance (nothing is deleted yet).
+ */
+export async function deleteOutgoingInstallment(installmentId: string, reason?: string): Promise<DeleteInstallmentResult> {
+  const r = reason?.trim()
+  const data = unwrap<{ id: string; deleted: boolean; approvalRequest: BackendApprovalRequest | null }>(
+    await del<WireEnvelope<unknown>>(`/outgoing-installments/${installmentId}`, { data: r ? { reason: r } : {} }),
+  )
+  return data.deleted
+    ? { deleted: true, approvalRequest: null }
+    : { deleted: false, approvalRequest: mapApprovalRequest(data.approvalRequest as BackendApprovalRequest) }
 }
 
-// ─── Participant detail helper ────────────────────────────────────
-/** Get a single participant with their outgoing payment (if exists) */
-export async function fetchPolicyParticipantWithPayment(
-  policyId: string,
-  participantId: string
-): Promise<PolicyParticipantWithPayment | null> {
+// ─── Participant helper ───────────────────────────────────────────
+export async function fetchPolicyParticipantWithPayment(policyId: string, participantId: string): Promise<PolicyParticipantWithPayment | null> {
   const list = await fetchOutgoingPaymentList(policyId)
-  return list.participants.find(p => p.id === participantId) ?? null
+  return list.participants.find((p) => p.id === participantId) ?? null
 }

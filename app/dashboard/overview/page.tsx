@@ -1,6 +1,6 @@
 // FILE: app/dashboard/overview/page.tsx
 import type { Metadata } from 'next'
-import { OverviewDashboard } from './OverviewDashboard'
+import { OverviewLanding } from './OverviewLanding'
 
 export const metadata: Metadata = { title: 'Overview | PPMI Flow' }
 
@@ -11,7 +11,7 @@ export default function OverviewPage() {
   // - Server Components cannot access localStorage
 
   // NEXT_PUBLIC_DEMO_MODE=true → demo Overview (real quotation KPIs + labelled
-  // demo downstream stages). Otherwise the original dashboard, unchanged.
+  // demo downstream stages). Otherwise a plain landing page: the backend has no /overview/* routes (deferred).
   // The comparison is written inline and the demo module is required inside
   // the branch so the bundler folds it away at build time: with the flag off,
   // the demo dashboard and its data are not part of the bundle.
@@ -21,5 +21,5 @@ export default function OverviewPage() {
     return <DemoOverviewDashboard />
   }
 
-  return <OverviewDashboard />
+  return <OverviewLanding />
 }

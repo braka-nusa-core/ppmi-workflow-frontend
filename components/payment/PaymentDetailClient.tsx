@@ -3,8 +3,17 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Edit2, Trash2, Upload, RefreshCw } from 'lucide-react'
-import { fetchPaymentDetail, updatePayment, uploadPaymentProof, refundPayment, deletePayment } from '@/lib/api/payment'
+import { ArrowLeft, Trash2, Upload, RefreshCw, ShieldCheck, ShieldX, Clock } from 'lucide-react'
+import { fetchPaymentDetail, uploadPaymentProof, requestPaymentRefund, requestPaymentDelete, verifyPayment } from '@/lib/api/payment'
+import { apiErrorMessage } from '@/lib/api/errorMessage'
+import { usePaymentPermissions } from '@/hooks/usePaymentPermissions'
+import { ReasonDialog } from '@/components/modal/ReasonDialog'
+import { PaymentStatusBadge } from '@/components/payment/PaymentStatusBadge'
+import { VerificationBadge } from '@/components/payment/VerificationBadge'
+import { PaperPreview, PaymentReceiptPaper } from '@/components/finance-documents/PaymentPapers'
+import { PrintButton } from '@/components/finance-documents/PrintButton'
+import { buildPaymentReceiptPaper } from '@/lib/finance-documents/papers'
+import { fetchInvoiceDetail } from '@/lib/api/invoice'
 import { Button } from '@/components/ui/Button'
 import { LoadingSkeleton } from '@/components/feedback/LoadingSkeleton'
 import { ErrorState } from '@/components/feedback/ErrorState'
@@ -17,57 +26,71 @@ export function PaymentDetailClient({ id }: Props) {
   const router = useRouter()
   const qc = useQueryClient()
   const { success, error: toastError } = useToast()
-  const [proofFile, setProofFile] = useState<File | null>(null)
+  const perms = usePaymentPermissions()
+  const [dialog, setDialog] = useState<'refund' | 'delete' | 'reject' | null>(null)
+  const [dialogError, setDialogError] = useState<string | null>(null)
 
   const { data: payment, isLoading, isError, refetch } = useQuery({
     queryKey: ['payment-detail', id],
     queryFn: () => fetchPaymentDetail(id),
   })
-
-  const updateMutation = useMutation({
-    mutationFn: (payload: Parameters<typeof updatePayment>[1]) => updatePayment(id, payload),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['payment-detail', id] })
-      qc.invalidateQueries({ queryKey: ['payment-list'] })
-      success('Payment Updated', 'Payment details have been updated.')
-    },
-    onError: () => toastError('Update Failed', 'Could not update payment.'),
+  // Payment Receipt (The Insured): policy period, insurance type, insured and vessel come from the invoice detail.
+  const { data: invoice } = useQuery({
+    queryKey: ['invoice-detail', payment?.invoiceId],
+    queryFn: () => fetchInvoiceDetail(payment!.invoiceId),
+    enabled: !!payment?.invoiceId,
   })
+
+  const refreshAll = () => {
+    qc.invalidateQueries({ queryKey: ['payment-detail', id] })
+    qc.invalidateQueries({ queryKey: ['payment-list'] })
+    qc.invalidateQueries({ queryKey: ['invoice-detail'] })
+    qc.invalidateQueries({ queryKey: ['payment-approvals'] })
+  }
+  const closeDialog = () => { setDialog(null); setDialogError(null) }
 
   const proofMutation = useMutation({
     mutationFn: (file: File) => uploadPaymentProof(id, file),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['payment-detail', id] })
-      success('Proof Uploaded', 'Payment proof has been uploaded.')
-      setProofFile(null)
-    },
-    onError: () => toastError('Upload Failed', 'Could not upload proof.'),
+    onSuccess: () => { refreshAll(); success('Proof Uploaded', 'Payment proof has been uploaded.') },
+    onError: (e) => toastError('Upload Failed', apiErrorMessage(e, 'Could not upload proof.')),
   })
 
+  // Refund and delete are REQUESTS: nothing changes until the head of Finance approves (payment:approve).
   const refundMutation = useMutation({
-    mutationFn: () => refundPayment(id, 'Refunded via dashboard'),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['payment-detail', id] })
-      qc.invalidateQueries({ queryKey: ['payment-list'] })
-      qc.invalidateQueries({ queryKey: ['invoice-detail'] })
-      success('Payment Refunded', 'Payment has been marked as refunded.')
-    },
-    onError: () => toastError('Refund Failed', 'Could not refund payment.'),
+    mutationFn: (reason: string) => requestPaymentRefund(id, reason),
+    onSuccess: () => { refreshAll(); closeDialog(); success('Refund Requested', 'Waiting for Head of Finance approval.') },
+    onError: (e) => setDialogError(apiErrorMessage(e, 'Could not request the refund.')),
   })
-
   const deleteMutation = useMutation({
-    mutationFn: () => deletePayment(id),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['payment-list'] })
-      qc.invalidateQueries({ queryKey: ['invoice-detail'] })
-      success('Payment Deleted', 'Payment has been removed.')
-      router.push('/dashboard/payment')
-    },
-    onError: () => toastError('Delete Failed', 'Could not delete payment.'),
+    mutationFn: (reason: string) => requestPaymentDelete(id, reason),
+    onSuccess: () => { refreshAll(); closeDialog(); success('Deletion Requested', 'Waiting for Head of Finance approval.') },
+    onError: (e) => setDialogError(apiErrorMessage(e, 'Could not request the deletion.')),
+  })
+  const verifyMutation = useMutation({
+    mutationFn: (v: { status: 'VERIFIED' | 'REJECTED'; notes?: string }) => verifyPayment(id, v.status, v.notes),
+    onSuccess: (_d, v) => { refreshAll(); closeDialog(); success(v.status === 'VERIFIED' ? 'Payment Verified' : 'Payment Rejected', 'Verification saved.') },
+    onError: (e) => { const m = apiErrorMessage(e, 'Could not save the verification.'); if (dialog) setDialogError(m); else toastError('Verification Failed', m) },
   })
 
   if (isLoading) return <div className="flex items-center justify-center h-64"><LoadingSkeleton /></div>
   if (isError || !payment) return <ErrorState message="Failed to load payment" onRetry={() => refetch()} />
+
+  // payment:approve, the payment is still PENDING, and the recorder cannot verify their own payment (backend 403 otherwise).
+  const canVerify = perms.canApprove && payment.verificationStatus === 'PENDING' && payment.createdBy !== perms.userId
+
+  const receipt = buildPaymentReceiptPaper({
+    voucherNumber:   payment.receiptNumber,
+    dateOfInception: invoice?.policy?.periodStart,
+    typeOfInsurance: invoice?.insuranceTypeLabel,
+    theInsured:      invoice?.billToName,
+    invoiceNumber:   invoice?.invoiceNumber ?? payment.invoiceNumber,
+    vesselName:      invoice?.vesselName,
+    periodStart:     invoice?.policy?.periodStart,
+    periodEnd:       invoice?.policy?.periodEnd,
+    currency:        payment.currency,
+    amount:          payment.paidAmount > 0 ? payment.paidAmount : undefined,
+    paymentDate:     payment.paidDate,
+  })
 
   return (
     <div className="flex flex-col min-h-full">
@@ -76,6 +99,8 @@ export function PaymentDetailClient({ id }: Props) {
           Back
         </Button>
         <h1 className="text-[16px] font-semibold text-[#18273a]">Payment {payment.docNumber}</h1>
+        <PaymentStatusBadge status={payment.paymentStatus} />
+        <VerificationBadge status={payment.verificationStatus} />
       </div>
 
       <div className="flex gap-5 px-7 py-6 flex-1">
@@ -112,49 +137,87 @@ export function PaymentDetailClient({ id }: Props) {
                 <div>
                   <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#7a8fa3]">Status</dt>
                   <dd className="mt-1">
-                    <span className={`inline-flex items-center px-2 py-1 rounded text-[11px] font-semibold ${
-                      payment.paymentStatus === 'PAID' ? 'bg-[#f0fdf4] text-[#1a5c38]' :
-                      payment.paymentStatus === 'PARTIAL' ? 'bg-[#fffbe6] text-[#714718]' :
-                      'bg-[#fff5f5] text-[#8c1f1f]'
-                    }`}>
-                      {payment.paymentStatus}
-                    </span>
+                    <PaymentStatusBadge status={payment.paymentStatus} />
                   </dd>
                 </div>
               </dl>
             </div>
           </section>
 
+          {/* Pending approval banner */}
+          {payment.pendingApproval && (
+            <section role="status" className="card mb-4 border-[#f0cd7a] bg-[#fdf7ed]">
+              <div className="card-body flex items-start gap-2">
+                <Clock size={14} className="text-[#7a5000] mt-0.5 flex-shrink-0" />
+                <div className="text-[12px] text-[#7a5000]">
+                  <p className="font-semibold">
+                    {payment.pendingApproval.action === 'INCOMING_REFUND' ? 'Refund' : 'Deletion'} awaiting Head of Finance approval
+                  </p>
+                  <p>Reason: {payment.pendingApproval.reason}{payment.pendingApproval.requestedByName ? ` — requested by ${payment.pendingApproval.requestedByName}` : ''}</p>
+                  <p>The payment stays as it is until the request is decided.</p>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* Verification */}
+          <section className="card mb-4">
+            <div className="card-header"><h3 className="text-[13px] font-semibold text-[#18273a]">Verification</h3></div>
+            <div className="card-body">
+              <div className="flex flex-wrap items-center gap-3">
+                <VerificationBadge status={payment.verificationStatus} />
+                {payment.verifiedByName && <span className="text-[12px] text-[#7a8fa3]">by {payment.verifiedByName}{payment.verifiedAt ? ` · ${formatDate(payment.verifiedAt)}` : ''}</span>}
+              </div>
+              {payment.verificationNotes && <p className="text-[12px] text-[#18273a] mt-2 whitespace-pre-wrap">{payment.verificationNotes}</p>}
+              {canVerify && (
+                <div className="flex gap-2 mt-3">
+                  <Button variant="primary" size="sm" icon={<ShieldCheck size={13} />} loading={verifyMutation.isPending && !dialog}
+                    onClick={() => verifyMutation.mutate({ status: 'VERIFIED' })}>Verify</Button>
+                  <Button variant="secondary" size="sm" icon={<ShieldX size={13} />} onClick={() => setDialog('reject')}>Reject</Button>
+                </div>
+              )}
+              {payment.verificationStatus === 'VERIFIED' && (
+                <p className="text-[11px] text-[#7a8fa3] mt-2">A verified payment is locked: amount, date, bank and receipt number can no longer be edited.</p>
+              )}
+              {!canVerify && payment.verificationStatus === 'PENDING' && perms.canApprove && payment.createdBy === perms.userId && (
+                <p className="text-[11px] text-[#7a8fa3] mt-2">You recorded this payment, so someone else must verify it.</p>
+              )}
+            </div>
+          </section>
+
           {/* Actions */}
           <section className="card mb-4">
-            <div className="card-header">
-              <h3 className="text-[13px] font-semibold text-[#18273a]">Actions</h3>
-            </div>
+            <div className="card-header"><h3 className="text-[13px] font-semibold text-[#18273a]">Actions</h3></div>
             <div className="card-body">
               <div className="flex flex-wrap gap-2">
-                <Button variant="secondary" size="sm" icon={<Edit2 size={13} />} loading={updateMutation.isPending} onClick={() => {}}>
-                  Edit
-                </Button>
-                <Button variant="secondary" size="sm" icon={<Upload size={13} />} onClick={() => document.getElementById('proof-input')?.click()}>
-                  Upload Proof
-                </Button>
-                <input
-                  id="proof-input"
-                  type="file"
-                  accept="application/pdf,image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0]
-                    if (file) proofMutation.mutate(file)
-                  }}
-                />
-                <Button variant="secondary" size="sm" icon={<RefreshCw size={13} />} onClick={() => refundMutation.mutate()}>
-                  Refund
-                </Button>
-                <Button variant="ghost" size="sm" icon={<Trash2 size={13} />} onClick={() => deleteMutation.mutate()}>
-                  Delete
-                </Button>
+                {perms.canUpdate && (
+                  <>
+                    <Button variant="secondary" size="sm" icon={<Upload size={13} />} loading={proofMutation.isPending}
+                      onClick={() => document.getElementById('proof-input')?.click()}>Upload Proof</Button>
+                    <input id="proof-input" type="file" accept="application/pdf,image/*" className="hidden"
+                      onChange={(e) => { const f = e.target.files?.[0]; if (f) proofMutation.mutate(f); e.target.value = '' }} />
+                    {payment.paymentStatus === 'PAID' && (
+                      <Button variant="secondary" size="sm" icon={<RefreshCw size={13} />} disabled={!!payment.pendingApproval}
+                        onClick={() => setDialog('refund')}>Request Refund</Button>
+                    )}
+                    <Button variant="ghost" size="sm" icon={<Trash2 size={13} />} disabled={!!payment.pendingApproval}
+                      onClick={() => setDialog('delete')}>Request Deletion</Button>
+                  </>
+                )}
+                {!perms.canUpdate && <p className="text-[12px] text-[#7a8fa3]">You do not have permission to change this payment.</p>}
               </div>
+              {perms.canUpdate && <p className="text-[11px] text-[#7a8fa3] mt-2">Refund and deletion need a written reason and the approval of the Head of Finance.</p>}
+            </div>
+          </section>
+
+          {/* Payment Receipt (The Insured) — provisional paper; print shows only the paper */}
+          <section className="card mb-4">
+            <div className="card-header flex items-center justify-between">
+              <h3 className="text-[13px] font-semibold text-[#18273a]">Payment Receipt</h3>
+              <PrintButton label="Print receipt" />
+            </div>
+            <div className="card-body">
+              <PaperPreview><PaymentReceiptPaper model={receipt} /></PaperPreview>
             </div>
           </section>
 
@@ -188,6 +251,25 @@ export function PaymentDetailClient({ id }: Props) {
           </section>
         </div>
       </div>
+
+      <ReasonDialog
+        open={dialog === 'refund'} onClose={closeDialog} title="Request Refund" submitLabel="Submit request"
+        description="The payment is NOT refunded yet — the Head of Finance must approve this request."
+        loading={refundMutation.isPending} error={dialog === 'refund' ? dialogError : null}
+        onSubmit={(r) => refundMutation.mutate(r)}
+      />
+      <ReasonDialog
+        open={dialog === 'delete'} onClose={closeDialog} title="Request Deletion" submitLabel="Submit request" variant="danger"
+        description="The payment is NOT deleted yet — the Head of Finance must approve this request."
+        loading={deleteMutation.isPending} error={dialog === 'delete' ? dialogError : null}
+        onSubmit={(r) => deleteMutation.mutate(r)}
+      />
+      <ReasonDialog
+        open={dialog === 'reject'} onClose={closeDialog} title="Reject Payment" label="Notes" submitLabel="Reject" variant="danger"
+        description="Explain why this payment is rejected. The recorder can correct it and it returns to pending."
+        loading={verifyMutation.isPending} error={dialog === 'reject' ? dialogError : null}
+        onSubmit={(n) => verifyMutation.mutate({ status: 'REJECTED', notes: n })}
+      />
     </div>
   )
 }

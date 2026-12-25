@@ -22,6 +22,7 @@ export function buildShipmentColumns(a: { onView: (row: ShipmentListItem) => voi
         >
           <Package size={13} className="text-[#7a8fa3] flex-shrink-0" strokeWidth={1.6} />
           {row.invoiceNumber}
+          {row.invoices.length > 1 && <span className="font-sans font-normal text-[11px] text-[#7a8fa3]">+{row.invoices.length - 1} more</span>}
         </Link>
       ),
     },

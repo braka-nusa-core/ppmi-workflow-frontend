@@ -76,7 +76,7 @@ export function PolicyDetailClient({ id }: PolicyDetailClientProps) {
   }
 
   // Backend: complete-placement needs POLICY_ISSUED and a complete placement (one leader, total 100.00).
-  const placementOpen = policy.status === 'POLICY_ISSUED' || policy.status === 'PLACEMENT_IN_PROGRESS'
+  const placementOpen = policy.status === 'POLICY_ISSUED'
   const placementComplete = policy.isPlacementComplete ?? (!!policy.leader && (policy.totalShare ?? 0) === 100)
   const canComplete = canUpdate && placementOpen && placementComplete
   const canEditPolicy = canUpdate && policy.status !== 'PLACEMENT_COMPLETED' && policy.status !== 'READY_FOR_RFI'
@@ -167,7 +167,19 @@ export function PolicyDetailClient({ id }: PolicyDetailClientProps) {
           </div>
         </div>
 
-        <ParticipantsPanel policy={policy} canEdit={canPlace} />
+        <ParticipantsPanel
+          quotationId={policy.quotationId}
+          participants={policy.participants}
+          totalShare={policy.totalShare ?? 0}
+          open={placementOpen}
+          canEdit={canPlace}
+          policyId={policy.id}
+          onSaved={() => {
+            queryClient.invalidateQueries({ queryKey: ['policy-detail', id] })
+            queryClient.invalidateQueries({ queryKey: ['policy-history', id] })
+            queryClient.invalidateQueries({ queryKey: ['policy-list'] })
+          }}
+        />
 
         <PolicyActivityTimeline history={history} />
       </div>

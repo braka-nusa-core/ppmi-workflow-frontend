@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/Button'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { LoadingSkeleton } from '@/components/feedback/LoadingSkeleton'
 import { ErrorState } from '@/components/feedback/ErrorState'
-import { useRole } from '@/hooks/useRole'
+import { useRfiPermissions } from '@/hooks/useRfiPermissions'
+import { getRfiActions } from '@/lib/rfiPermissions'
 import { useToast } from '@/context/ToastContext'
 import { RfiStatusBadge } from './RfiStatusBadge'
 import { RfiChecklistPanel } from './RfiChecklistPanel'
@@ -25,7 +26,7 @@ interface RfiDetailClientProps {
 export function RfiDetailClient({ id }: RfiDetailClientProps) {
   const router = useRouter()
   const queryClient = useQueryClient()
-  const { canEdit, isFinance } = useRole()
+  const perms = useRfiPermissions()
   const { success, error: toastError } = useToast()
 
   const [approveDialogOpen, setApproveDialogOpen] = useState(false)
@@ -97,9 +98,7 @@ export function RfiDetailClient({ id }: RfiDetailClientProps) {
   }
 
   const requiredIncomplete = rfi.checklist.filter((c) => c.required && !c.uploaded)
-  const canSubmit = canEdit && (rfi.status === 'DRAFT' || rfi.status === 'RETURNED_TO_TECHNICAL') && requiredIncomplete.length === 0
-  const canEditDoc = canEdit && (rfi.status === 'DRAFT' || rfi.status === 'RETURNED_TO_TECHNICAL')
-  const canApprove = isFinance() && rfi.status === 'RFI_SUBMITTED'
+  const { canSubmit, canEditDoc, canReview: canApprove } = getRfiActions(perms, rfi.status, requiredIncomplete.length)
 
   return (
     <div className="page-container">

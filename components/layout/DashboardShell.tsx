@@ -6,7 +6,7 @@
 
 'use client'
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { Suspense, useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Sidebar } from '@/components/layout/Sidebar'
 import { Topbar } from '@/components/layout/Topbar'
 import { GlobalLoadingBar } from '@/components/layout/GlobalLoadingBar'
@@ -40,7 +40,10 @@ export function DashboardShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="app-shell" data-sidebar={collapsed ? 'collapsed' : 'expanded'}>
-      <GlobalLoadingBar />
+      {/* useSearchParams() inside needs a Suspense boundary or every dashboard page bails out of static prerender */}
+      <Suspense fallback={null}>
+        <GlobalLoadingBar />
+      </Suspense>
       <Topbar />
       <Sidebar collapsed={collapsed} onToggle={toggle} />
       <main className="app-content">{children}</main>

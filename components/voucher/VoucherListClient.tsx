@@ -1,176 +1,76 @@
 'use client'
 
-import { useMemo }             from 'react'
-import { useRouter }           from 'next/navigation'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Plus, Download }      from 'lucide-react'
-import { DataTable }           from '@/components/table/DataTable'
-import { TableFilters }        from '@/components/table/TableFilters'
-import type { FilterDef }      from '@/components/table/TableFilters'
-import { PageHeader }          from '@/components/layout/PageHeader'
-import { Button }              from '@/components/ui/Button'
-import { ConfirmModal }        from '@/components/modal/BaseModal'
-import { ErrorState }          from '@/components/feedback/ErrorState'
-import { useDataTable }        from '@/hooks/useDataTable'
-import { useModal }            from '@/hooks/useModal'
-import { useRole }             from '@/hooks/useRole'
-import { useToast }            from '@/context/ToastContext'
+import { useMemo } from 'react'
+import { useRouter } from 'next/navigation'
+import { useQuery } from '@tanstack/react-query'
+import { Plus } from 'lucide-react'
+import { DataTable } from '@/components/table/DataTable'
+import { TableFilters } from '@/components/table/TableFilters'
+import type { FilterDef } from '@/components/table/TableFilters'
+import { PageHeader } from '@/components/layout/PageHeader'
+import { Button } from '@/components/ui/Button'
+import { ErrorState } from '@/components/feedback/ErrorState'
+import { useDataTable } from '@/hooks/useDataTable'
+import { useVoucherPermissions } from '@/hooks/useVoucherPermissions'
 import { buildVoucherColumns } from './VoucherTableColumns'
-import { fetchVoucherList, updateVoucher } from '@/lib/api/voucher'
-import type { VoucherListItem, VoucherStatus, VoucherPaymentType } from '@/types/voucher'
-import type { Division } from '@/types/workflow'
+import { fetchVoucherList } from '@/lib/api/voucher'
+import { VOUCHER_STATUSES, VOUCHER_TYPES, VOUCHER_TYPE_LABELS, type VoucherListItem, type VoucherStatus, type VoucherType } from '@/types/voucher'
 
-const VOUCHER_FILTERS: FilterDef[] = [
-  {
-    key: 'status', label: 'Status', type: 'select',
-    options: [
-      { value: 'DRAFT',   label: 'Draft'   },
-      { value: 'PENDING', label: 'Pending' },
-      { value: 'CLOSED',  label: 'Closed'  },
-    ],
-  },
-  {
-    key: 'division', label: 'Division', type: 'select',
-    options: [
-      { value: 'PI', label: 'P&I' },
-      { value: 'HM', label: 'H&M' },
-    ],
-  },
-  {
-    key: 'paymentType', label: 'Payment Type', type: 'select',
-    options: [
-      { value: 'BANK_TRANSFER', label: 'Bank Transfer' },
-      { value: 'RTGS',          label: 'RTGS'          },
-      { value: 'SWIFT',         label: 'SWIFT'         },
-      { value: 'CHEQUE',        label: 'Cheque'        },
-      { value: 'CASH',          label: 'Cash'          },
-    ],
-  },
+const FILTERS: FilterDef[] = [
+  { key: 'status', label: 'Status', type: 'select', options: VOUCHER_STATUSES.map((s) => ({ value: s, label: s.replace('_', ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase()) })) },
+  { key: 'type', label: 'Type', type: 'select', options: VOUCHER_TYPES.map((t) => ({ value: t, label: VOUCHER_TYPE_LABELS[t] })) },
 ]
 
 export function VoucherListClient() {
-  const router      = useRouter()
-  const queryClient = useQueryClient()
-  const { canCreate, canEdit, canVerify } = useRole()
-  const { success, error: toastError }    = useToast()
-  const table        = useDataTable({ defaultPageSize: 25 })
-  const approveModal = useModal<VoucherListItem>()
+  const router = useRouter()
+  const { canRead, canCreate } = useVoucherPermissions()
+  const table = useDataTable({ defaultPageSize: 25 })
 
-  // ── Typed query params ────────────────────────────────────────
-  const voucherQueryParams = {
-    page:           table.pagination.page,
-    pageSize:       table.pagination.pageSize,
-    search:         table.debouncedSearch || undefined,
-    sortBy:         table.sort?.key,
-    sortDir:        table.sort?.direction,
-    status:         (table.activeFilters.status        as VoucherStatus     | undefined) || undefined,
-    division:       (table.activeFilters.division       as Division          | undefined) || undefined,
-    paymentType:    (table.activeFilters.paymentType    as VoucherPaymentType| undefined) || undefined,
+  const params = {
+    page:   table.pagination.page,
+    limit:  table.pagination.pageSize,
+    q:      table.debouncedSearch || undefined,
+    status: (table.activeFilters.status as VoucherStatus | undefined) || undefined,
+    type:   (table.activeFilters.type as VoucherType | undefined) || undefined,
   }
-
   const { data: result, isLoading, isError, refetch } = useQuery({
-    queryKey: ['voucher-list', voucherQueryParams],
-    queryFn:  () => fetchVoucherList(voucherQueryParams),
+    queryKey: ['voucher-list', params],
+    queryFn: () => fetchVoucherList(params),
+    enabled: canRead,
   })
-
-  const data  = result?.data  ?? []
-  const total = result?.pagination?.total ?? 0
-
-
-  // ── Quick-approve from list ───────────────────────────────────
-  // No dedicated /approve endpoint exists on the backend — use the
-  // generic PATCH /vouchers/:id, same pattern as QS's approveQS().
-  const approveMutation = useMutation({
-    mutationFn: (id: string) => updateVoucher(id, { status: 'CLOSED' }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['voucher-list'] })
-      success('Voucher Approved', `${approveModal.data?.docNumber} has been approved.`)
-      approveModal.close()
-    },
-    onError: () => {
-      toastError('Approval failed', 'Could not approve the voucher. Please try again.')
-    },
-  })
-
-  const columns = useMemo(() => buildVoucherColumns({
-    onView:            (row) => router.push(`/dashboard/voucher/${row.id}`),
-    onEdit:            (row) => router.push(`/dashboard/voucher/${row.id}/edit`),
-    onApprove:         (row) => approveModal.open(row),
-    onGeneratePayment: (row) => router.push(`/dashboard/payment/new?voucherId=${row.id}`),
-    onDownload:        (_row) => { /* PDF download wired in detail page */ },
-    canEdit,
-    canVerify,
-    canCreate,
-  }), [canEdit, canVerify, canCreate, router, approveModal])
+  const columns = useMemo(() => buildVoucherColumns(), [])
 
   return (
     <>
       <PageHeader
         title="Vouchers"
-        description="Finance payment vouchers across P&I and H&M divisions"
+        description="Payment vouchers: premium from the insured, premium to the insurer, and general Finance payments"
         breadcrumbs={[{ label: 'Voucher' }]}
-        actions={
-          <>
-            <Button variant="secondary" size="sm" icon={<Download size={13} />}>Export</Button>
-            {canCreate && (
-              <Button
-                variant="primary" size="sm" icon={<Plus size={13} />}
-                onClick={() => router.push('/dashboard/voucher/new')}
-              >
-                New Voucher
-              </Button>
-            )}
-          </>
-        }
+        actions={canCreate && (
+          <Button variant="primary" size="sm" icon={<Plus size={13} />} onClick={() => router.push('/dashboard/voucher/new')}>New Voucher</Button>
+        )}
       />
-
       <div className="data-table-wrapper">
         <TableFilters
-          searchValue={table.search}
-          onSearchChange={table.setSearch}
-          searchPlaceholder="Search voucher no., invoice ref., insured…"
-          filters={VOUCHER_FILTERS}
-          activeFilters={table.activeFilters}
-          onFilterChange={table.onFilterChange}
-          onClearFilters={table.onClearFilters}
+          searchValue={table.search} onSearchChange={table.setSearch}
+          searchPlaceholder="Search voucher no., payee, description…"
+          filters={FILTERS} activeFilters={table.activeFilters}
+          onFilterChange={table.onFilterChange} onClearFilters={table.onClearFilters}
         />
-        {isError ? (
-          <ErrorState
-            message="Failed to load vouchers"
-            description="An error occurred while loading data from the server. Please try again."
-            onRetry={() => refetch()}
-          />
+        {!canRead ? (
+          <p role="alert" className="text-[13px] text-[#8c1f1f] p-6">You do not have permission to view vouchers.</p>
+        ) : isError ? (
+          <ErrorState message="Failed to load vouchers" description="An error occurred while loading data from the server. Please try again." onRetry={() => refetch()} />
         ) : (
           <DataTable<VoucherListItem>
-            columns={columns}
-            data={data}
-            rowKey={(row) => row.id}
-            loading={isLoading}
-            sort={table.sort}
-            onSortChange={table.onSortChange}
-            pagination={table.fullPagination(total)}
-            onPageChange={table.onPageChange}
-            onPageSizeChange={table.onPageSizeChange}
+            columns={columns} data={result?.data ?? []} rowKey={(row) => row.id} loading={isLoading}
+            pagination={table.fullPagination(result?.pagination?.total ?? 0)}
+            onPageChange={table.onPageChange} onPageSizeChange={table.onPageSizeChange}
             onRowDoubleClick={(row) => router.push(`/dashboard/voucher/${row.id}`)}
-            emptyMessage="No vouchers found"
-            emptyDescription="Try adjusting your search or filter criteria"
+            emptyMessage="No vouchers found" emptyDescription="Try adjusting your search or filter criteria"
           />
         )}
       </div>
-
-      {/* Approve from list */}
-      <ConfirmModal
-        open={approveModal.isOpen}
-        onClose={approveModal.close}
-        onConfirm={() => approveModal.data && approveMutation.mutate(approveModal.data.id)}
-        title="Approve Voucher"
-        description={`Approve ${approveModal.data?.docNumber}? This will authorise the payment to be processed.`}
-        confirmLabel="Approve Voucher"
-        cancelLabel="Cancel"
-        variant="primary"
-        loading={approveMutation.isPending}
-      />
-
     </>
   )
 }

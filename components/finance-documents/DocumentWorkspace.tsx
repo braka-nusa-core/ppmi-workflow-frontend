@@ -47,7 +47,7 @@ export function DocumentWorkspace({ label, editor, preview }: { label: string; e
           ref={previewRef}
           className={
             wide ? 'w-[46%] min-w-[400px] max-w-[640px] flex-shrink-0 overflow-y-auto border-l border-[#d5e3ef] bg-[#f0f3f6] p-4'
-              : view === 'document' ? 'flex-1 min-w-0 overflow-y-auto bg-[#f0f3f6] p-4' : 'hidden'
+              : view === 'document' ? 'flex-1 min-w-0 overflow-y-auto bg-[#f0f3f6] p-4' : 'hidden print:block' // stays printable while the Edit tab is open
           }
           aria-label={`${label} preview`}
         >

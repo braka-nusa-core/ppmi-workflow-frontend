@@ -76,7 +76,7 @@ export function WorkflowPipelineStatus({ data }: WorkflowPipelineStatusProps) {
           </p>
         </div>
         <a
-          href={ROUTES.qs.list}
+          href={ROUTES.quotations.list}
           className="text-[11px] font-medium text-[#123d6b] hover:text-[#0d2d50] hover:underline transition-colors duration-100"
         >
           View all

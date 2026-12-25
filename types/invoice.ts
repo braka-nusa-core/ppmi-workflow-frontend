@@ -84,6 +84,11 @@ export interface InvoiceDetail {
 
   // Snapshots
   insuranceTypeLabel?: string | null
+  /** One invoice covers one vessel (backend invoices.validation.ts); null = invoice without a vessel. */
+  vesselId?: string | null
+  vesselName?: string | null
+  /** Detail includes policy.periodStart — used as "Date Of Inception" on the payment receipt. */
+  policy?: { id?: string; policyNumber?: string | null; periodStart?: string | null; periodEnd?: string | null } | null
   billToName?: string | null
   billToAddress?: string | null
   coverName?: string | null
@@ -154,6 +159,8 @@ export interface InvoiceListItem {
   status: InvoiceStatus
   grandTotal?: string | null
   billToName?: string | null
+  vesselId?: string | null
+  vesselName?: string | null
   createdAt: string
 
   // ─── DEPRECATED FIELDS (backward compat) ───────────────────────────────
@@ -173,6 +180,9 @@ export interface CreateInvoicePayload {
   paymentTermDays?: number
   currency: InvoiceCurrency
   insuranceTypeLabel?: string | null
+  /** With vesselId the printed name is copied from the vessel master; vesselName is only kept when there is no vesselId. */
+  vesselId?: string | null
+  vesselName?: string | null
   billToName: string
   billToAddress?: string | null
   coverName?: string | null
@@ -189,10 +199,21 @@ export interface CreateInvoicePayload {
 export type UpdateInvoicePayload = Partial<CreateInvoicePayload>
 
 // Invoice draft response (prefilled from RFI)
+/** A vessel of the quotation and the invoice already written for it (GET …/invoice-draft → vessels[]). */
+export interface InvoiceDraftVessel {
+  vesselId: string | null
+  name: string
+  invoiceId: string | null
+  invoiceNumber: string | null
+}
+
 export interface InvoiceDraft {
   requestInvoiceId: string
   policyId: string
   quotationId: string
+  vesselId: string | null
+  vesselName: string | null
+  vessels: InvoiceDraftVessel[]
   invoiceNumber: string
   issueDate: string
   dueDate: string
@@ -230,8 +251,37 @@ export interface InvoiceFilters {
   currency?: InvoiceCurrency
   q?: string
   requestInvoiceId?: string
+  vesselId?: string
   page?: number
   limit?: number
 }
 
 // End of invoice types
+
+// ─── Installments (invoice-installments.controller.ts) ────────────
+// GET/PUT/DELETE /invoices/:id/installments, POST …/generate — at most 4; total must equal the invoice balance due.
+export type InvoiceInstallmentState = 'PAID' | 'PARTIALLY_PAID' | 'UNPAID'
+
+export interface InvoiceInstallment {
+  id: string
+  installmentOrder: number
+  dueDate: string
+  amount: string
+  notes?: string | null
+  paidAmount: string
+  outstanding: string
+  status: InvoiceInstallmentState
+  isOverdue: boolean
+}
+
+export interface InvoiceInstallmentSchedule {
+  invoiceId: string
+  currency: InvoiceCurrency
+  balanceDue: string | null
+  paidAmount: string
+  scheduledTotal: string
+  isBalanced: boolean
+  installments: InvoiceInstallment[]
+}
+
+export interface InvoiceInstallmentInput { dueDate: string; amount: string; notes?: string }

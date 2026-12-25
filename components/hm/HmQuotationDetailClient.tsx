@@ -29,6 +29,7 @@ import { HmOverviewPanel, HmInstallmentsPanel, HmAdjusterSurveyorPanel } from '.
 import { HmDocumentView } from './HmDocumentView'
 import { QuotationWorkflowActions } from '@/components/quotations/QuotationWorkflowActions'
 import type { ApiError } from '@/types/api'
+import { HmVoyageTypePanel } from './HmVoyageTypePanel'
 
 interface Props {
   quotationId: string
@@ -169,6 +170,7 @@ export function HmQuotationDetailClient({ quotationId }: Props) {
         {/* Document-first, like the P&I detail page: the saved quotation as its paper, then the record panels. */}
         <HmDocumentView quotation={quotation} hm={hm} />
         <QuotationOverviewPanel quotation={quotation} />
+        <HmVoyageTypePanel quotation={quotation} canEdit={canEdit} />
         <QuotationClientPanel quotation={quotation} />
         <QuotationFinancialPanel quotation={quotation} />
         {/* The same saved data as the document, in record form — kept so nothing that is stored is hidden. */}

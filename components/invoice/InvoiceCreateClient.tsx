@@ -20,6 +20,8 @@ export function InvoiceCreateClient() {
   const searchParams = useSearchParams()
   const qc = useQueryClient()
   const requestInvoiceId = searchParams.get('requestInvoiceId') ?? ''
+  // One invoice per vessel: null = let the backend choose (first vessel without an invoice); '' = invoice without a vessel.
+  const [vesselChoice, setVesselChoice] = useState<string | null>(null)
 
   const [apiError, setApiError] = useState<string | null>(null)
   const [preview, setPreview] = useState<InvoicePreview | null>(null)
@@ -46,8 +48,8 @@ export function InvoiceCreateClient() {
 
   // Fetch draft (prefilled from backend)
   const { data: draft, isLoading: loadingDraft } = useQuery({
-    queryKey: ['invoice-draft', requestInvoiceId],
-    queryFn: () => fetchInvoiceDraft(requestInvoiceId),
+    queryKey: ['invoice-draft', requestInvoiceId, vesselChoice],
+    queryFn: () => fetchInvoiceDraft(requestInvoiceId, vesselChoice || undefined),
     enabled: !!requestInvoiceId,
   })
 
@@ -98,10 +100,15 @@ export function InvoiceCreateClient() {
   }, [formValues])
 
   const createMutation = useMutation({
-    mutationFn: (data: CreateInvoiceFormData) => createInvoice(requestInvoiceId, data),
+    // vesselId/vesselName come from the draft (backend copies the printed name from the vessel master when vesselId is set).
+    mutationFn: (data: CreateInvoiceFormData) => createInvoice(requestInvoiceId, {
+      ...data,
+      ...(draft?.vesselId ? { vesselId: draft.vesselId } : { vesselId: null, vesselName: draft?.vesselName ?? undefined }),
+    }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['invoice-list'] })
       qc.invalidateQueries({ queryKey: ['rfi-detail', requestInvoiceId] })
+      qc.invalidateQueries({ queryKey: ['invoice-draft', requestInvoiceId] })
       router.push('/dashboard/invoice')
     },
     onError: (err: Error) => setApiError(err.message),
@@ -142,6 +149,28 @@ export function InvoiceCreateClient() {
             <div className="flex items-start gap-2 px-4 py-3 mb-6 rounded-lg bg-red-50 border border-red-200">
               <AlertCircle size={16} className="text-red-600 mt-0.5" />
               <p className="text-sm text-red-800">{apiError}</p>
+            </div>
+          )}
+
+          {draft && draft.vessels.length > 0 && (
+            <div className="mb-6 p-4 rounded-lg border border-[#d5e3ef] bg-white">
+              <label htmlFor="invoice-vessel" className="block text-[11px] font-semibold uppercase tracking-wider text-[#7a8fa3] mb-1">
+                Vessel (one invoice per vessel)
+              </label>
+              <select
+                id="invoice-vessel"
+                value={draft.vesselId ?? ''}
+                onChange={(e) => setVesselChoice(e.target.value || null)}
+                className="w-full rounded border border-[#d5e3ef] px-3 py-2 text-[13px] text-[#18273a]"
+              >
+                {!draft.vesselId && <option value="">{draft.vesselName ?? 'Invoice without a vessel'}</option>}
+                {draft.vessels.map((v) => (
+                  <option key={v.vesselId ?? v.name} value={v.vesselId ?? ''} disabled={!v.vesselId || !!v.invoiceId}>
+                    {v.name}{v.invoiceNumber ? ` — invoice ${v.invoiceNumber} already issued` : ''}
+                  </option>
+                ))}
+              </select>
+              <p className="text-[11px] text-[#7a8fa3] mt-1">Vessels that already have an invoice are disabled. The printed vessel name is copied from the vessel master.</p>
             </div>
           )}
 

@@ -38,16 +38,17 @@ export const FULL_NAV_CONFIG: NavGroupConfig[] = [
       { label: 'Voucher',         href: ROUTES.voucher.list,  iconName: 'Wallet'   },
       { label: 'Payment',         href: ROUTES.payment.list,  iconName: 'CreditCard' },
       { label: 'Outgoing Payment', href: ROUTES.outgoingPayment.list, iconName: 'ArrowUpCircle' },
+      { label: 'Payment Approvals', href: ROUTES.paymentApproval.list, iconName: 'CheckSquare', requiredPermission: 'payment:read' },
       { label: 'Shipment',        href: ROUTES.shipment.list, iconName: 'Package'  },
     ],
   },
   {
     label: 'Finance',
-    requiredRole: ['finance', 'administrator'],
+    // Visibility follows the backend permission (payment:read), not the legacy role shim (useRole maps every non-superadmin to "editor").
     items: [
-      { label: 'Payment Monitor', href: ROUTES.finance.monitor,      iconName: 'DollarSign'  },
-      { label: 'Overdue',         href: ROUTES.finance.overdue,      iconName: 'AlertTriangle', badge: 'overdue' },
-      { label: 'Verification',    href: ROUTES.finance.verification, iconName: 'CheckSquare' },
+      { label: 'Payment Monitor', href: ROUTES.finance.monitor,      iconName: 'DollarSign',    requiredPermission: 'payment:read' },
+      { label: 'Overdue',         href: ROUTES.finance.overdue,      iconName: 'AlertTriangle', badge: 'overdue', requiredPermission: 'payment:read' },
+      { label: 'Verification',    href: ROUTES.finance.verification, iconName: 'CheckSquare',   requiredPermission: 'payment:read' },
     ],
   },
   {

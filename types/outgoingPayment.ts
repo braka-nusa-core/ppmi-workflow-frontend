@@ -13,9 +13,16 @@ export interface OutgoingInstallmentItem {
   installmentOrder: number
   amount:           string
   amountInWords?:   string
-  paymentDate:      string
+  /** Planned due date — an installment with no paymentDate is only planned (not yet paid). */
+  dueDate?:         string
+  /** Optional: set once the bank transaction happened (POST /outgoing-installments/:id/pay). */
+  paymentDate?:     string
+  isPaid:           boolean
+  isOverdue:        boolean
   notes?:           string
   proofUrl?:        string
+  /** A delete request for this PAID installment is waiting for the head of Finance. */
+  pendingApproval?: { id: string; action: string; reason: string; requestedById: string; requestedByName?: string; createdAt: string }
   createdAt:        string
 }
 
@@ -30,6 +37,7 @@ export interface OutgoingPaymentItem {
   status:        OutgoingPaymentStatus
   installments:  OutgoingInstallmentItem[]
   paid:          string
+  planned?:      string
   createdAt:     string
   updatedAt:     string
 }
@@ -59,13 +67,14 @@ export interface InvoiceSummary {
   id:            string
   invoiceNumber: string
   currency:      string
-  nettPremium:   string
+  nettPremium:   string | null
 }
 
 // ─── List response (policy-scoped) ────────────────────────────────
 export interface OutgoingPaymentListResponse {
   policyId:     string
   invoice:      InvoiceSummary | null
+  invoices?:    InvoiceSummary[]
   participants: PolicyParticipantWithPayment[]
 }
 
@@ -85,10 +94,17 @@ export interface UpdateOutgoingPaymentPayload {
 }
 
 // ─── Create installment payload ───────────────────────────────────
+// Backend: dueDate OR paymentDate is required; at most 4 installments per outgoing payment.
 export interface CreateOutgoingInstallmentPayload {
   amount:       number
-  paymentDate:  string
+  dueDate?:     string
+  paymentDate?: string
   notes?:       string
+}
+export interface UpdateOutgoingInstallmentPayload {
+  amount?:  number
+  dueDate?: string
+  notes?:   string | null
 }
 
 // ─── Filters (policy-scoped, no global flat list) ────────────────

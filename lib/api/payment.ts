@@ -1,112 +1,97 @@
 import { get, post, patch, del } from '@/lib/api/client'
+import { unwrap, type WireEnvelope } from '@/lib/api/envelope'
 import type { PaginatedResponse } from '@/types/api'
 import type { PaymentListItem, PaymentDocument, PaymentFilters, PaymentBalanceSummary } from '@/types/payment'
 import type {
-  BackendPaymentListResponse,
-  BackendPaymentDetailEnvelope,
-  BackendPaymentMutationEnvelope,
+  BackendIncomingPayment, BackendPaymentListData, BackendApprovalRequest,
 } from '@/types/backend/payment'
+import type { PaymentApprovalItem } from '@/types/paymentApproval'
+import { mapApprovalRequest } from '@/lib/adapters/paymentApproval'
 import {
-  mapPaymentListItem,
-  mapPaymentDetail,
-  mapPaymentQueryParams,
-  mapPaymentListPagination,
-  mapCreatePaymentPayload,
-  mapUpdatePaymentPayload,
-  mapBalanceSummary,
+  mapPaymentListItem, mapPaymentDetail, mapBalanceSummary, mapCreatePaymentPayload, mapUpdatePaymentPayload,
+  mapVerifyPayload, requireReason, type InvoiceContext,
 } from '@/lib/adapters/payment'
 
 /**
- * Incoming Payment (AR) API layer.
- * Endpoints: /invoices/:invoiceId/incoming-payments, /incoming-payments/:id
+ * Incoming Payment (AR) API. Backend: incoming-payments.controller.ts (no global prefix; `{ success, data }`; `_id`).
+ * Refund and delete do NOT act immediately: they create a PaymentApprovalRequest for the head of Finance.
  */
+const MULTIPART = { headers: { 'Content-Type': 'multipart/form-data' } }
 
-// ─── List (invoice-scoped) ────────────────────────────────────────
-/** GET /invoices/:invoiceId/incoming-payments */
+/** GET /invoices/:invoiceId/incoming-payments → { summary, payments } (no pagination, no query params). */
 export async function fetchPaymentList(
   invoiceId: string,
-  filters: PaymentFilters & { page?: number } = {}
+  ctx: InvoiceContext = {},
+  _filters: PaymentFilters & { page?: number } = {},
 ): Promise<PaginatedResponse<PaymentListItem> & { summary: PaymentBalanceSummary }> {
-  const params = mapPaymentQueryParams(filters)
-  const response = await get<BackendPaymentListResponse>(
-    `/invoices/${invoiceId}/incoming-payments`,
-    { params }
+  const data = unwrap<BackendPaymentListData | undefined>(
+    await get<WireEnvelope<BackendPaymentListData>>(`/invoices/${invoiceId}/incoming-payments`),
   )
-  const items = response.data.map(mapPaymentListItem)
-  const summary = mapBalanceSummary(response.summary)
+  const payments = data?.payments ?? []
+  const summary = data?.summary ?? { balanceDue: null, paid: null, remaining: null, status: ctx.status ?? 'UNPAID' }
+  const items = payments.map((p) => mapPaymentListItem(p, summary, ctx))
   return {
-    ...mapPaymentListPagination(items, response.pagination ?? { page: 1, limit: 50, total: items.length, totalPages: 1 }),
-    summary,
+    success: true,
+    data: items,
+    pagination: { page: 1, pageSize: items.length || 1, total: items.length, totalPages: 1 },
+    summary: mapBalanceSummary(summary),
   }
 }
 
-// ─── Detail ───────────────────────────────────────────────────────
 /** GET /incoming-payments/:id */
 export async function fetchPaymentDetail(id: string): Promise<PaymentDocument> {
-  const envelope = await get<BackendPaymentDetailEnvelope>(`/incoming-payments/${id}`)
-  return mapPaymentDetail(envelope.data)
+  return mapPaymentDetail(unwrap<BackendIncomingPayment>(await get<WireEnvelope<BackendIncomingPayment>>(`/incoming-payments/${id}`)))
 }
 
-// ─── Create (invoice-scoped) ──────────────────────────────────────
-/** POST /invoices/:invoiceId/incoming-payments */
+/** POST /invoices/:invoiceId/incoming-payments — amount is sent as an exact 2-decimal string. */
 export async function createPayment(payload: {
-  invoiceId:       string
-  paidDate:        string
-  paidAmount:      number
-  paymentMethod:   string
-  bankId?:         string
-  receiptNumber?:  string
-  notes?:          string
+  invoiceId: string; paidDate: string; paidAmount: number; paymentMethod: string
+  bankId?: string; receiptNumber?: string; notes?: string
 }): Promise<PaymentDocument> {
   const { invoiceId, ...rest } = payload
-  const envelope = await post<BackendPaymentMutationEnvelope>(
-    `/invoices/${invoiceId}/incoming-payments`,
-    mapCreatePaymentPayload(rest)
+  const created = unwrap<BackendIncomingPayment>(
+    await post<WireEnvelope<BackendIncomingPayment>>(`/invoices/${invoiceId}/incoming-payments`, mapCreatePaymentPayload(rest)),
   )
-  return fetchPaymentDetail(envelope.data.id)
+  return fetchPaymentDetail(created.id)
 }
 
-// ─── Update ───────────────────────────────────────────────────────
-/** PATCH /incoming-payments/:id */
+/** PATCH /incoming-payments/:id — the backend locks fields of a VERIFIED payment. */
 export async function updatePayment(
   id: string,
-  payload: {
-    paidAmount?:      number
-    paidDate?:        string
-    paymentMethod?:   string
-    bankId?:          string
-    receiptNumber?:   string
-    notes?:           string
-  }
+  payload: { paidAmount?: number; paidDate?: string; paymentMethod?: string; bankId?: string; receiptNumber?: string; notes?: string },
 ): Promise<PaymentDocument> {
-  const envelope = await patch<BackendPaymentMutationEnvelope>(`/incoming-payments/${id}`, mapUpdatePaymentPayload(payload))
-  return fetchPaymentDetail(envelope.data.id)
+  await patch<WireEnvelope<BackendIncomingPayment>>(`/incoming-payments/${id}`, mapUpdatePaymentPayload(payload))
+  return fetchPaymentDetail(id)
 }
 
-// ─── Delete ───────────────────────────────────────────────────────
-/** DELETE /incoming-payments/:id */
-export async function deletePayment(id: string): Promise<void> {
-  await del<{ success: boolean }>(`/incoming-payments/${id}`)
-}
-
-// ─── Upload Proof ─────────────────────────────────────────────────
-/** POST /incoming-payments/:id/proof */
+/** POST /incoming-payments/:id/proof (multipart `file`) → the updated row. */
 export async function uploadPaymentProof(id: string, file: File): Promise<{ proofUrl: string }> {
   const formData = new FormData()
   formData.append('file', file)
-  const response = await post<{ success: boolean; data: { proofUrl: string } }>(
-    `/incoming-payments/${id}/proof`,
-    formData
+  const row = unwrap<BackendIncomingPayment>(
+    await post<WireEnvelope<BackendIncomingPayment>>(`/incoming-payments/${id}/proof`, formData, MULTIPART),
   )
-  return response.data
+  return { proofUrl: row.proofOfPaymentUrl ?? '' }
 }
 
-// ─── Refund ───────────────────────────────────────────────────────
-/** POST /incoming-payments/:id/refund */
-export async function refundPayment(id: string, reason: string): Promise<PaymentDocument> {
-  const envelope = await post<BackendPaymentMutationEnvelope>(
-    `/incoming-payments/${id}/refund`,
-    { reason }
+/** POST /incoming-payments/:id/verify — payment:approve; the recorder cannot verify their own payment (backend 403). */
+export async function verifyPayment(id: string, status: 'VERIFIED' | 'REJECTED', notes?: string): Promise<PaymentDocument> {
+  const row = unwrap<BackendIncomingPayment>(
+    await post<WireEnvelope<BackendIncomingPayment>>(`/incoming-payments/${id}/verify`, mapVerifyPayload(status, notes)),
   )
-  return fetchPaymentDetail(envelope.data.id)
+  return mapPaymentDetail(row)
+}
+
+/** POST /incoming-payments/:id/refund { reason } → an approval REQUEST (the payment is not refunded yet). */
+export async function requestPaymentRefund(id: string, reason: string): Promise<PaymentApprovalItem> {
+  return mapApprovalRequest(unwrap<BackendApprovalRequest>(
+    await post<WireEnvelope<BackendApprovalRequest>>(`/incoming-payments/${id}/refund`, { reason: requireReason(reason) }),
+  ))
+}
+
+/** DELETE /incoming-payments/:id with body { reason } → an approval REQUEST (nothing is deleted yet). */
+export async function requestPaymentDelete(id: string, reason: string): Promise<PaymentApprovalItem> {
+  return mapApprovalRequest(unwrap<BackendApprovalRequest>(
+    await del<WireEnvelope<BackendApprovalRequest>>(`/incoming-payments/${id}`, { data: { reason: requireReason(reason) } }),
+  ))
 }

@@ -10,6 +10,23 @@
 export type ShipmentStatus = 'SHIPPED' | 'DELIVERED' | 'COMPLETED'
 
 // ─── Attached document (file) ─────────────────────────────────────
+export interface ShipmentInvoiceRef {
+  id:            string
+  invoiceNumber: string
+  status?:       string
+  vesselName?:   string
+}
+
+/** One row of the backend document checklist (GET /shipments/:id → checklist). */
+export interface ShipmentChecklistItem {
+  documentType: string
+  required:     boolean
+  uploaded:     boolean
+  /** Other types that satisfy the same requirement (COVER_NOTE ⇄ POLICY). */
+  alternatives: string[]
+  satisfied:    boolean
+}
+
 export interface ShipmentAttachment {
   id:           string
   documentType: string
@@ -23,8 +40,10 @@ export interface ShipmentListItem {
   id:              string
   /** The backend has no human-readable shipment number: the id is shown. */
   docNumber:       string
+  /** First linked invoice (a shipment can now have several — see `invoices`). */
   invoiceId:       string
   invoiceNumber:   string
+  invoices:        ShipmentInvoiceRef[]
   courier?:        string
   trackingNumber?: string
   shipmentDate?:   string
@@ -40,11 +59,17 @@ export interface ShipmentDocument extends ShipmentListItem {
   /** Status of the linked invoice (read-only context for completion). */
   invoiceStatus?: string
   documents:      ShipmentAttachment[]
+  checklist:      ShipmentChecklistItem[]
+  /** Required documents (RFI, CN_DN, COVER_NOTE or POLICY) are all uploaded. */
+  isDocumentComplete: boolean
+  receiverAddress?: string
   updatedAt:      string
 }
 
 // ─── Payloads ────────────────────────────────────────────────────
 export interface CreateShipmentPayload {
+  /** One or more invoices (POST /shipments). */
+  invoiceIds:      string[]
   courier?:        string
   trackingNumber?: string
   shipmentDate?:   string

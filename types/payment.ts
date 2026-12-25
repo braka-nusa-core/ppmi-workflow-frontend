@@ -5,7 +5,8 @@ export type PaymentMethod = 'BANK_TRANSFER' | 'RTGS' | 'SWIFT' | 'CHEQUE' | 'CAS
 
 // ─── Verification status (frontend-only concept — not part of the
 // documented Incoming Payment API) ─────────────────────────────────
-export type PaymentVerificationStatus = 'UNVERIFIED' | 'VERIFIED' | 'FLAGGED'
+// Backend (PaymentVerificationStatus enum): PENDING → VERIFIED | REJECTED. UNVERIFIED/FLAGGED are legacy demo-data values.
+export type PaymentVerificationStatus = 'PENDING' | 'VERIFIED' | 'REJECTED' | 'UNVERIFIED' | 'FLAGGED'
 
 // ─── Payment-specific status ─────────────────────────────────────
 // Aligned with the latest Finance API Specification's documented
@@ -14,6 +15,7 @@ export type PaymentStatus =
   | 'UNPAID'
   | 'PARTIAL'
   | 'PAID'
+  | 'REFUNDED'  // backend IncomingPaymentStatus: PAID | REFUNDED (UNPAID/PARTIAL above describe the INVOICE balance)
   // Frontend-computed convenience (not part of the backend contract):
   | 'OVERDUE'   // UNPAID/PARTIAL + dueDate < today
 
@@ -58,6 +60,7 @@ export interface PaymentActivity {
 // ─── List item (table row) ────────────────────────────────────────
 export interface PaymentListItem {
   id:                 string
+  pendingApproval?:   PaymentPendingApproval
   docNumber:          string
   division:           Division
   invoiceId:          string
@@ -127,6 +130,26 @@ export interface PaymentDocument {
   createdAt:           string
   updatedAt:           string
   activity:            PaymentActivity[]
+
+  // Real backend fields (incoming-payments.service.ts)
+  receiptNumber?:      string
+  bankName?:           string
+  proofUrl?:           string
+  amountInWords?:      string
+  verifiedByName?:     string
+  verifiedAt?:         string
+  verificationNotes?:  string
+  /** A refund/delete request is waiting for the head of Finance — the payment is locked until it is decided. */
+  pendingApproval?:    PaymentPendingApproval
+}
+
+export interface PaymentPendingApproval {
+  id:              string
+  action:          'INCOMING_REFUND' | 'INCOMING_DELETE' | 'OUTGOING_INSTALLMENT_DELETE'
+  reason:          string
+  requestedById:   string
+  requestedByName?: string
+  createdAt:       string
 }
 
 // ─── Record payment payload ──────────────────────────────────────

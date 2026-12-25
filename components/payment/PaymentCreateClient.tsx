@@ -16,8 +16,9 @@ import { Input, Select, Textarea }   from '@/components/ui/Input'
 import { BankSelector }              from '@/components/payment/BankSelector'
 import { useToast }                  from '@/context/ToastContext'
 import { DocumentWorkspace }         from '@/components/finance-documents/DocumentWorkspace'
-import { FinanceDocumentPreview }    from '@/components/finance-documents/FinanceDocumentPreview'
-import { buildPaymentDocument }      from '@/lib/finance-documents/payment'
+import { PaperPreview, PaymentReceiptPaper } from '@/components/finance-documents/PaymentPapers'
+import { PrintButton }               from '@/components/finance-documents/PrintButton'
+import { buildPaymentReceiptPaper }  from '@/lib/finance-documents/papers'
 
 const METHOD_OPTIONS = [
   { value: 'BANK_TRANSFER', label: 'Bank Transfer' },
@@ -60,15 +61,23 @@ export function PaymentCreateClient() {
 
   // Live preview: always built from the CURRENT form values (provisional layout).
   const watched = useWatch({ control: form.control })
-  const previewDoc = useMemo(
-    () => buildPaymentDocument({
-      values: watched as Partial<CreatePaymentFormData>,
-      linkedInvoice: invoice?.docNumber && invoice?.currency 
-        ? { docNumber: invoice.docNumber, currency: invoice.currency } 
-        : undefined,
-    }),
-    [watched, invoice],
-  )
+  // Payment Receipt (The Insured): invoice facts come from the linked invoice, payment facts from the form. Nothing else is invented.
+  const receipt = useMemo(() => {
+    const w = watched as Partial<CreatePaymentFormData>
+    return buildPaymentReceiptPaper({
+      voucherNumber:   w.receiptNumber,
+      dateOfInception: invoice?.policy?.periodStart,
+      typeOfInsurance: invoice?.insuranceTypeLabel,
+      theInsured:      invoice?.billToName,
+      invoiceNumber:   invoice?.invoiceNumber,
+      vesselName:      invoice?.vesselName,
+      periodStart:     invoice?.policy?.periodStart,
+      periodEnd:       invoice?.policy?.periodEnd,
+      currency:        invoice?.currency,
+      amount:          typeof w.paidAmount === 'number' && Number.isFinite(w.paidAmount) ? w.paidAmount : undefined,
+      paymentDate:     w.paidDate,
+    })
+  }, [watched, invoice])
 
   // Pre-fill invoiceId + suggest full outstanding amount once the
   // linked invoice loads.
@@ -128,7 +137,12 @@ export function PaymentCreateClient() {
 
       <DocumentWorkspace
         label="Payment"
-        preview={<FinanceDocumentPreview document={previewDoc} />}
+        preview={(
+          <div className="space-y-3">
+            <div className="print:hidden"><PrintButton label="Print receipt" /></div>
+            <PaperPreview><PaymentReceiptPaper model={receipt} /></PaperPreview>
+          </div>
+        )}
         editor={
       <div className="flex-1 min-w-0 overflow-y-auto page-container pt-6">
 
@@ -189,8 +203,8 @@ export function PaymentCreateClient() {
               />
             </FormField>
 
-            <FormField label="Reference / Transaction Number" className="col-span-2" hint="Bank transfer reference or cheque number">
-              <Input placeholder="e.g. TRF-20250115-001" {...register('receiptNumber')} />
+            <FormField label="Receipt Number" className="col-span-2" hint="Leave empty to generate automatically (NNN/CODE-PPMI/MONTH/YEAR)">
+              <Input placeholder="Automatic" {...register('receiptNumber')} />
             </FormField>
 
             <FormField label="Notes" className="col-span-2" error={errors.notes?.message}>

@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Landmark } from 'lucide-react'
 import { fetchBankList } from '@/lib/api/bank'
 import { demoBankList } from '@/lib/demo/api/bank'
+import { IS_DEMO_MODE } from '@/lib/demo/demoMode'
 import type { Bank } from '@/types/bank'
 
 interface BankSelectorProps {
@@ -24,8 +25,8 @@ export function BankSelector({
   disabled,
   placeholder = 'Select bank account',
 }: BankSelectorProps) {
-  // Always use demo for now — production bank API requires auth context
-  const isDemo = true
+  // Real GET /banks unless the explicit demo switch (NEXT_PUBLIC_DEMO_MODE=true) is on.
+  const isDemo = IS_DEMO_MODE
 
   const { data: result, isLoading } = useQuery({
     queryKey: ['bank-list', currency],

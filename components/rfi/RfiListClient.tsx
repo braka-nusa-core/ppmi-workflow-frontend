@@ -10,7 +10,7 @@ import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/Button'
 import { ErrorState } from '@/components/feedback/ErrorState'
 import { useDataTable } from '@/hooks/useDataTable'
-import { useRole } from '@/hooks/useRole'
+import { useRfiPermissions } from '@/hooks/useRfiPermissions'
 import { buildRfiColumns } from './RfiTableColumns'
 import { fetchRfiList } from '@/lib/api/rfi'
 import type { RfiListItem } from '@/types/rfi'
@@ -18,7 +18,7 @@ import { ROUTES } from '@/config/routes'
 
 export function RfiListClient() {
   const router = useRouter()
-  const { canCreate, canEdit } = useRole()
+  const { canCreate, canUpdate: canEdit } = useRfiPermissions()
   const table = useDataTable({ defaultPageSize: 25 })
 
   const rfiQueryParams = {

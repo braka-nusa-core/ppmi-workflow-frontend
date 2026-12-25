@@ -103,6 +103,9 @@ describe('query + pagination', () => {
     expect(mapPolicyQueryParams({ status: 'READY_FOR_RFI' })).toEqual({})
     expect(mapPolicyQueryParams({})).toEqual({})
   })
+  it('quotationId is forwarded (GET /policies?quotationId=)', () => {
+    expect(mapPolicyQueryParams({ quotationId: 'q1' })).toEqual({ quotationId: 'q1' })
+  })
   it('{items,total,page,limit} → PaginatedResponse', () => {
     expect(mapPolicyListPagination([], { total: 51, page: 2, limit: 25 })).toEqual({ success: true, data: [], pagination: { page: 2, pageSize: 25, total: 51, totalPages: 3 } })
   })
