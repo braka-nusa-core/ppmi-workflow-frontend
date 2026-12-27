@@ -22,7 +22,11 @@ function vesselValue(v: MsigVessel, key: MsigTemplate['vesselFields'][number]['k
 export function buildMsigDocument(template: MsigTemplate, data: MsigFormData): MsigDocument {
   const blocks: MsigDocBlock[] = []
 
+  // War P&I is an additional cover: print its section only when an amount is filled in
+  const hasWar = Object.values(data.war).some((v) => (v ?? '').trim() !== '')
+
   for (const el of template.elements) {
+    if ('section' in el && el.section === 'war' && !hasWar) continue
     switch (el.kind) {
       case 'title':
         blocks.push({ type: 'title', text: el.text })
@@ -63,5 +67,8 @@ export function buildMsigDocument(template: MsigTemplate, data: MsigFormData): M
       }
     }
   }
-  return { blocks, footer: template.footer }
+  // Fleet (more than one vessel): the vessel list can be long, so it goes to the very bottom
+  const fleet = data.vessels.length > 1
+  const ordered = fleet ? [...blocks.filter((x) => x.type !== 'vessel'), ...blocks.filter((x) => x.type === 'vessel')] : blocks
+  return { blocks: ordered, footer: template.footer }
 }

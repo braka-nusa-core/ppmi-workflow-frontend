@@ -3,8 +3,10 @@
 // Overview built from existing list endpoints (the backend has no /overview route). Every block is shown
 // only when the user has the matching permission, and nothing is calculated from sample data.
 import Link from 'next/link'
-import { useQuery } from '@tanstack/react-query'
+import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ChevronRight, RefreshCw } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
+import { Badge } from '@/components/ui/Badge'
 import { useAuth } from '@/context/AuthContext'
 import { fetchQuotations } from '@/lib/api/quotations'
 import { fetchPolicyList } from '@/lib/api/policy'
@@ -12,6 +14,8 @@ import { fetchRfiList } from '@/lib/api/rfi'
 import { fetchDuePayments, fetchVerificationQueue } from '@/lib/api/finance'
 import { isTechnicalUnitOwner } from '@/lib/quotationEditability'
 import { dueItemHref, dueItemLabel, money } from '@/lib/financeMonitor'
+import { QUOTATION_STATUS_BADGE_VARIANT } from '@/lib/quotationStatus'
+import { cn } from '@/lib/utils'
 import { formatDate } from '@/lib/format'
 import { ROUTES } from '@/config/routes'
 import type { QuotationStatus } from '@/types/quotation'
@@ -30,6 +34,8 @@ interface Task { label: string; count: number | undefined; href: string; failed:
 
 export function OverviewLanding() {
   const { user, can } = useAuth()
+  const queryClient = useQueryClient()
+  const refreshing = useIsFetching({ queryKey: ['overview'] }) > 0
   const seesQuotations = can('quotation', 'read')
   const seesFinance = can('payment', 'read')
   const approvesQs = can('quotation', 'approve')
@@ -72,86 +78,154 @@ export function OverviewLanding() {
   }
 
   const today = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
-  const panel = 'card px-4 py-3'
-  const heading = 'text-[13px] font-semibold text-[#18273a] mb-2'
+  const heading = 'text-[14px] font-semibold text-[#18273a]'
+  const focus = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1e5f9e]'
+  const row = cn('hover:bg-[#f7f9fb] transition-colors duration-100', focus)
+
+  // Tasks with work (or still loading / failed) get a card; finished ones are listed quietly below
+  const open = tasks.filter((t) => t.failed || t.count !== 0)
+  const clear = tasks.filter((t) => !t.failed && t.count === 0)
+
+  const duePanels = [
+    { title: 'Overdue payments', q: overdue, href: ROUTES.finance.overdue, empty: 'Nothing is overdue.', tone: 'text-[#8c1f1f]' },
+    { title: 'Coming due', q: upcoming, href: ROUTES.finance.monitor, empty: 'Nothing is coming due.', tone: 'text-[#7a5000]' },
+  ]
 
   return (
     <div className="page-container">
       <PageHeader title={user?.name ? `Welcome, ${user.name}` : 'Welcome'} description={today} breadcrumbs={[{ label: 'Overview' }]} />
 
+      <div className="flex justify-end mb-3">
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          disabled={refreshing}
+          onClick={() => { void queryClient.invalidateQueries({ queryKey: ['overview'] }) }}
+        >
+          <RefreshCw size={13} className={cn(refreshing && 'animate-spin motion-reduce:animate-none')} />
+          Refresh
+        </button>
+      </div>
+
       {tasks.length > 0 && (
-        <section aria-label="Needs attention" className="mb-5">
-          <h2 className={heading}>Needs attention</h2>
-          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
-            {tasks.map((t) => (
-              <Link key={t.label} href={t.href} className={`${panel} block hover:border-[#93c4e5] ${t.count ? 'border-l-4 border-l-[#123d6b]' : ''}`}>
-                <span className={`block text-[24px] font-semibold tabular-nums ${t.count ? 'text-[#123d6b]' : 'text-[#9aa3ad]'}`}>
-                  {t.failed ? '—' : t.count ?? '…'}
-                </span>
-                <span className="block text-[12px] text-[#3a5068]">{t.label}</span>
-                {t.failed && <span className="block text-[11px] text-[#8c1f1f]">Could not load</span>}
-              </Link>
-            ))}
-          </div>
+        <section aria-label="Needs your attention" className="mb-6">
+          <h2 className={cn(heading, 'mb-2')}>Needs your attention</h2>
+          {open.length === 0 ? (
+            <p className="card px-5 py-4 text-[13px] text-[#1a5c38]">You are all caught up.</p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+              {open.map((t) => (
+                <Link key={t.label} href={t.href} className={cn('card flex items-center gap-3 px-4 py-3.5 border-l-[3px] border-l-[#123d6b]', row)}>
+                  <span className="min-w-[32px] text-[24px] font-semibold tabular-nums text-[#123d6b]">
+                    {t.failed ? '—' : t.count ?? '…'}
+                  </span>
+                  <span className="flex-1 min-w-0 text-[13px] font-medium text-[#18273a] leading-snug">
+                    {t.label}
+                    {t.failed && <span className="block text-[12px] font-normal text-[#8c1f1f]">Could not load</span>}
+                  </span>
+                  <ChevronRight size={16} className="text-[#7a8fa3] flex-shrink-0" />
+                </Link>
+              ))}
+            </div>
+          )}
+          {clear.length > 0 && (
+            <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-[#7a8fa3]">
+              <span>Nothing pending in:</span>
+              {clear.map((t) => (
+                <Link key={t.label} href={t.href} className={cn('underline decoration-[#d5e3ef] hover:text-[#123d6b]', focus)}>{t.label}</Link>
+              ))}
+            </p>
+          )}
         </section>
       )}
 
       {seesQuotations && (
-        <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 mb-5">
-          <section className={panel}>
-            <h2 className={heading}>Quotations by stage</h2>
-            {quotations.isError ? <p role="alert" className="text-[12px] text-[#8c1f1f]">Could not load quotations.</p> : STAGES.map((s) => {
-              const n = count(s.status)
-              return (
-                <div key={s.status} className="py-1.5 text-[12px]">
-                  <div className="flex justify-between"><span>{s.label}</span><span className="tabular-nums font-medium">{n}</span></div>
-                  <div className="h-1.5 rounded bg-[#edf1f5] mt-1">
-                    <div className="h-1.5 rounded bg-[#123d6b]" style={{ width: `${all.length ? (n / all.length) * 100 : 0}%` }} />
-                  </div>
-                </div>
-              )
-            })}
+        <>
+          <section className="card overflow-hidden mb-5">
+            <div className="card-header gap-3">
+              <h2 className={heading}>Quotation pipeline</h2>
+              {quotations.isSuccess && <span className="text-[12px] text-[#7a8fa3] tabular-nums">{all.length} in total</span>}
+            </div>
+            {quotations.isError ? (
+              <p role="alert" className="px-5 py-4 text-[13px] text-[#8c1f1f]">Could not load quotations.</p>
+            ) : (
+              <ul className="grid grid-cols-2 md:grid-cols-4 2xl:grid-cols-7 gap-1 p-3">
+                {STAGES.map((s) => {
+                  const n = count(s.status)
+                  return (
+                    <li key={s.status}>
+                      <Link href={ROUTES.quotations.list} className={cn('block h-full rounded-md px-2 py-2', row)}>
+                        <span className={cn('block text-[20px] font-semibold tabular-nums', n ? 'text-[#18273a]' : 'text-[#9aa3ad]')}>
+                          {quotations.data ? n : '…'}
+                        </span>
+                        <span className="block text-[12px] text-[#3a5068] leading-snug">{s.label}</span>
+                        {/* Share of all quotations in this stage */}
+                        <span className="block h-1 mt-2 rounded-full bg-[#edf1f5]" aria-hidden="true">
+                          <span className="block h-1 rounded-full bg-[#123d6b]" style={{ width: `${all.length ? (n / all.length) * 100 : 0}%` }} />
+                        </span>
+                      </Link>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
           </section>
 
-          <section className={`${panel} xl:col-span-2`}>
-            <h2 className={heading}>Latest quotations</h2>
-            {quotations.isSuccess && all.length === 0 && <p className="text-[12px] text-[#7a8fa3]">No quotation yet.</p>}
-            {all.slice(0, 7).map((q) => {
-              const stage = STAGES.find((s) => s.status === q.status)
-              return (
-                <Link key={q.id} href={ROUTES.quotations.detail(q.id)} className="flex flex-wrap justify-between gap-2 py-2 border-b border-[#f0f4f7] last:border-0 hover:bg-[#f7f9fb] text-[12px]">
-                  <span><span className="font-medium text-[#18273a]">{q.quotationNumber}</span> <span className="text-[#7a8fa3]">{q.client?.name}</span></span>
-                  <span className="text-[#3a5068]">{stage?.label ?? q.status}{stage && stage.next !== 'Done' ? `. Next: ${stage.next.toLowerCase()}` : ''}</span>
-                </Link>
-              )
-            })}
+          <section className="card overflow-hidden mb-5">
+            <div className="card-header gap-3">
+              <h2 className={heading}>Latest quotations</h2>
+              <Link href={ROUTES.quotations.list} className={cn('text-[12px] font-medium text-[#123d6b] hover:underline', focus)}>View all</Link>
+            </div>
+            {quotations.isLoading && <p role="status" className="px-5 py-4 text-[13px] text-[#7a8fa3]">Loading…</p>}
+            {quotations.isError && <p role="alert" className="px-5 py-4 text-[13px] text-[#8c1f1f]">Could not load quotations.</p>}
+            {quotations.isSuccess && all.length === 0 && <p className="px-5 py-4 text-[13px] text-[#7a8fa3]">No quotation yet.</p>}
+            <div className="divide-y divide-[#f0f4f7]">
+              {all.slice(0, 7).map((q) => {
+                const stage = STAGES.find((s) => s.status === q.status)
+                return (
+                  <Link key={q.id} href={ROUTES.quotations.detail(q.id)} className={cn('grid gap-1 md:gap-4 md:grid-cols-[minmax(0,1.6fr)_160px_minmax(0,1fr)] items-center px-5 py-3', row)}>
+                    <span className="min-w-0">
+                      <span className="block text-[13px] font-medium text-[#18273a]">{q.quotationNumber}</span>
+                      <span className="block text-[12px] text-[#7a8fa3] truncate">{q.client?.name ?? '—'}</span>
+                    </span>
+                    <span><Badge variant={QUOTATION_STATUS_BADGE_VARIANT[q.status]} dot>{stage?.label ?? q.status}</Badge></span>
+                    <span className="text-[12px] text-[#3a5068]">{stage && stage.next !== 'Done' ? `Next: ${stage.next}` : ''}</span>
+                  </Link>
+                )
+              })}
+            </div>
           </section>
-        </div>
+        </>
       )}
 
       {seesFinance && (
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-          {([['Overdue payments', overdue, ROUTES.finance.overdue, 'Nothing is overdue.'], ['Coming due', upcoming, ROUTES.finance.monitor, 'Nothing is coming due.']] as const).map(([title, q, href, empty]) => (
-            <section key={title} className={panel}>
-              <div className="flex justify-between items-baseline">
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
+          {duePanels.map(({ title, q, href, empty, tone }) => (
+            <section key={title} className="card overflow-hidden">
+              <div className="card-header gap-3">
                 <h2 className={heading}>{title}</h2>
-                <Link href={href} className="text-[11px] underline text-[#123d6b]">See all</Link>
+                <Link href={href} className={cn('text-[12px] font-medium text-[#123d6b] hover:underline', focus)}>See all</Link>
               </div>
-              {q.isLoading && <p role="status" className="text-[12px] text-[#7a8fa3]">Loading…</p>}
-              {q.isError && <p role="alert" className="text-[12px] text-[#8c1f1f]">Could not load payments.</p>}
-              {q.data && q.data.items.length === 0 && <p className="text-[12px] text-[#7a8fa3]">{empty}</p>}
-              {q.data?.items.map((i) => {
-                const link = dueItemHref(i)
-                return (
-                  <div key={`${i.sourceType}-${i.sourceId}`} className="flex justify-between gap-3 py-2 border-b border-[#f0f4f7] last:border-0 text-[12px]">
-                    <span className="min-w-0">
-                      {link ? <Link href={link} className="text-[#123d6b] hover:underline">{dueItemLabel(i)}</Link> : dueItemLabel(i)}
-                      <span className="block text-[11px] text-[#7a8fa3]">{i.counterparty ?? ''} {formatDate(i.dueDate)}</span>
-                    </span>
-                    <span className="tabular-nums font-medium whitespace-nowrap">{money(i.outstanding, i.currency)}</span>
-                  </div>
-                )
-              })}
+              {q.isLoading && <p role="status" className="px-5 py-4 text-[13px] text-[#7a8fa3]">Loading…</p>}
+              {q.isError && <p role="alert" className="px-5 py-4 text-[13px] text-[#8c1f1f]">Could not load payments.</p>}
+              {q.data && q.data.items.length === 0 && <p className="px-5 py-4 text-[13px] text-[#7a8fa3]">{empty}</p>}
+              <div className="divide-y divide-[#f0f4f7]">
+                {q.data?.items.map((i) => {
+                  const link = dueItemHref(i)
+                  return (
+                    <div key={`${i.sourceType}-${i.sourceId}`} className="flex justify-between gap-3 px-5 py-3">
+                      <span className="min-w-0 text-[13px] font-medium">
+                        {link ? <Link href={link} className={cn('text-[#123d6b] hover:underline', focus)}>{dueItemLabel(i)}</Link> : dueItemLabel(i)}
+                        <span className="block text-[12px] font-normal text-[#7a8fa3] truncate">{i.counterparty ?? ''}</span>
+                      </span>
+                      <span className="text-right whitespace-nowrap">
+                        <span className="block text-[13px] font-semibold tabular-nums text-[#18273a]">{money(i.outstanding, i.currency)}</span>
+                        <span className={cn('block text-[12px]', tone)}>{formatDate(i.dueDate)}</span>
+                      </span>
+                    </div>
+                  )
+                })}
+              </div>
             </section>
           ))}
         </div>

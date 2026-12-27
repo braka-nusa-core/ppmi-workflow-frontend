@@ -1,10 +1,13 @@
 'use client'
 
-import { Bell, ChevronDown, Settings, LogOut, User } from 'lucide-react'
+import { ChevronDown, Settings, LogOut, User } from 'lucide-react'
 import { useState } from 'react'
+import Link from 'next/link'
+import { ROUTES } from '@/config/routes'
 import { motion, AnimatePresence } from 'framer-motion'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/context/AuthContext'
+import { NotificationBell } from '@/components/notifications/NotificationBell'
 
 // Two-letter initials from the authenticated user's full name.
 function getInitials(name: string | undefined): string {
@@ -72,28 +75,17 @@ export function Topbar() {
         <div className="flex items-center gap-1">
 
           {/* Notifications */}
-          <button
-            disabled
-            title="Notifications feature is not available yet"
-            className={cn(
-            'relative flex items-center justify-center w-8 h-8 rounded',
-            'text-[#9aa3ad] opacity-50 cursor-not-allowed'
-          )}>
-            <Bell size={16} />
-            {/* Notification dot */}
-            <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 bg-[#9b2020] rounded-full" />
-          </button>
+          <NotificationBell />
 
           {/* Settings */}
-          <button
-            disabled
-            title="Settings feature is not available yet"
-            className={cn(
-            'flex items-center justify-center w-8 h-8 rounded',
-            'text-[#9aa3ad] opacity-50 cursor-not-allowed'
-          )}>
+          <Link
+            href={ROUTES.settings}
+            aria-label="Settings"
+            title="Settings"
+            className="flex items-center justify-center w-8 h-8 rounded text-[#4d5966] hover:bg-[#f1f3f5] hover:text-[#232b34]"
+          >
             <Settings size={16} />
-          </button>
+          </Link>
 
           {/* Separator */}
           <div className="w-px h-5 bg-[#e2e5e9] mx-1" />
@@ -145,28 +137,24 @@ export function Topbar() {
                       <p className="text-[10px] text-[#9aa3ad]">{displayEmail}</p>
                     </div>
 
-                    {/* No profile / settings route exists in the app yet —
-                        shown disabled rather than as dead clickable items. */}
-                    <button
-                      type="button"
+                    <Link
+                      href={ROUTES.settings}
                       role="menuitem"
-                      disabled
-                      title="Profile page is not available yet"
-                      className="w-full text-left px-3 py-2 text-xs text-[#4d5966] flex items-center gap-2 opacity-50 cursor-not-allowed"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="w-full px-3 py-2 text-xs text-[#4d5966] flex items-center gap-2 hover:bg-[#f1f3f5]"
                     >
                       <User size={13} />
                       Profile
-                    </button>
-                    <button
-                      type="button"
+                    </Link>
+                    <Link
+                      href={ROUTES.settings}
                       role="menuitem"
-                      disabled
-                      title="Settings page is not available yet"
-                      className="w-full text-left px-3 py-2 text-xs text-[#4d5966] flex items-center gap-2 opacity-50 cursor-not-allowed"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="w-full px-3 py-2 text-xs text-[#4d5966] flex items-center gap-2 hover:bg-[#f1f3f5]"
                     >
                       <Settings size={13} />
                       Settings
-                    </button>
+                    </Link>
 
                     <div className="h-px bg-[#e2e5e9] my-1" />
                     <button

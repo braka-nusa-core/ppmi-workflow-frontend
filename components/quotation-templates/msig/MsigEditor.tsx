@@ -10,6 +10,7 @@ import { Lock, Plus, Trash2 } from 'lucide-react'
 import { useFieldArray, useWatch, type UseFormReturn } from 'react-hook-form'
 import { Button } from '@/components/ui/Button'
 import { amountError } from '@/lib/quotation-templates/msig/format'
+import { QsOptionSelect } from '@/components/quotation-templates/shared/QsOptionSelect'
 import { createBlankVessel } from '@/lib/quotation-templates/msig/fixtures'
 import type { MsigFormData, MsigSection, MsigTemplate, MsigTemplateElement } from '@/lib/quotation-templates/msig/types'
 
@@ -66,6 +67,15 @@ export function MsigEditor({ template, form }: { template: MsigTemplate; form: U
           </Row>
         )
       case 'text':
+        if (el.id === 'M08' || el.id === 'M14' || el.id === 'M25') {
+          return (
+            <Row key={el.id} id={el.id} label={el.label}>
+              <QsOptionSelect control={control} name={`pniOverrides.text.${el.id}`} label={el.label}
+                group={el.id === 'M08' ? 'PREMIUM_WARRANTY' : 'SECURITY'} />
+              <Protected paragraphs={el.paragraphs} />
+            </Row>
+          )
+        }
         return <Row key={el.id} id={el.id} label={el.label} protectedText><Protected paragraphs={el.paragraphs} /></Row>
       case 'amount': {
         const err = amountError(values?.[el.coverage]?.[el.field] ?? '')

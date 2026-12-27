@@ -65,8 +65,8 @@ export function applyMsigOverrides(t: MsigTemplate, ov?: MsigPniOverrides): Msig
   return {
     ...t,
     elements: t.elements.map((el) => {
-      if (el.kind === 'text' && ov.text[el.id]) return { ...el, paragraphs: [{ text: ov.text[el.id] }] }
-      if (el.kind === 'amount' && ov.currency[el.coverage]) return { ...el, currency: ov.currency[el.coverage] as string }
+      if (el.kind === 'text' && ov.text?.[el.id]) return { ...el, paragraphs: [{ text: ov.text[el.id] }] }
+      if (el.kind === 'amount' && ov.currency?.[el.coverage]) return { ...el, currency: ov.currency[el.coverage] as string }
       return el
     }),
   }
@@ -109,6 +109,7 @@ export function pniToMsig(d: PniQuotationDetail): { data: MsigFormData; gaps: Te
   // ── coverage blocks ──
   const amounts = {} as Record<Role, MsigCoverageAmounts>
   const text: Record<string, string> = {}
+  if (clean(main?.paymentWarrantyText)) text.M08 = clean(main?.paymentWarrantyText)
   const currency: Partial<Record<Role, string>> = {}
 
   for (const role of ['pni', 'war'] as Role[]) {

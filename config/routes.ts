@@ -108,5 +108,7 @@ export const ROUTES = {
 
   reports: '/dashboard/reports',
 
+  settings: '/dashboard/settings',
+
   admin: '/dashboard/admin',
 } as const

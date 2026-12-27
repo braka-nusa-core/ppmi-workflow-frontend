@@ -23,7 +23,8 @@ export function createBlankMsigData(): MsigFormData {
   const empty = { maximumAmount: '', deductibleAmount: '', premiumAmount: '' }
   return {
     reference: '', assured: '', vessels: [createBlankVessel()], period: '',
-    pni: { ...empty }, war: { ...empty }, issueDate: '',
+    // Standard starting values, still editable
+    pni: { ...empty, maximumAmount: '10,000,000.00', deductibleAmount: '15,000.00' }, war: { ...empty }, issueDate: '',
   }
 }
 

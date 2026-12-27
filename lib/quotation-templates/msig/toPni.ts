@@ -88,11 +88,11 @@ export function buildMsigCreate(data: MsigFormData, ctx: PniClientContext, templ
   if (issues.length) throw new PniSaveError(issues)
   const settings = settingsWrite(ctx.settings)
 
-  const insuranceBlocks: Loose[] = [{ key: 'pni', typeOfInsurance: SECTION.pni.typeText, currency: currencyOf('pni'), maximumInsured: cov.pni.max, premium: cov.pni.prem, sortOrder: 0 }]
+  const insuranceBlocks: Loose[] = [{ key: 'pni', typeOfInsurance: SECTION.pni.typeText, currency: currencyOf('pni'), maximumInsured: cov.pni.max, premium: cov.pni.prem, sortOrder: 0, security: data.pniOverrides?.text?.M14 || undefined, paymentWarrantyText: data.pniOverrides?.text?.M08 || undefined }]
   const deductibles: Loose[] = []
   if (cov.pni.ded !== undefined) deductibles.push({ insuranceBlockRef: 'pni', scope: 'FLAT', amount: cov.pni.ded, currency: currencyOf('pni') })
   if (any(cov.war)) {
-    insuranceBlocks.push({ key: 'war', typeOfInsurance: SECTION.war.typeText, currency: currencyOf('war'), inheritsFromBlockRef: 'pni', maximumInsured: cov.war.max, premium: cov.war.prem, sortOrder: 1 })
+    insuranceBlocks.push({ key: 'war', typeOfInsurance: SECTION.war.typeText, currency: currencyOf('war'), inheritsFromBlockRef: 'pni', maximumInsured: cov.war.max, premium: cov.war.prem, sortOrder: 1, security: data.pniOverrides?.text?.M25 || undefined })
     if (cov.war.ded !== undefined) deductibles.push({ insuranceBlockRef: 'war', scope: 'FLAT', amount: cov.war.ded, currency: currencyOf('war') })
   }
   return {
@@ -152,6 +152,14 @@ export function buildMsigUpdate(data: MsigFormData, ctx: PniClientContext, templ
     } else if (c.ded !== undefined) {
       deductibles.push({ insuranceBlockRef: ref, scope: 'FLAT', amount: c.ded, currency: b?.currency ?? currencyOf(role) })
     }
+  }
+  // Chosen Security / Premium Warranty; '' clears a saved value back to the paper's wording
+  const chosen = data.pniOverrides?.text
+  for (const row of insuranceBlocks) {
+    const isWar = row.id ? row.id === war?.id : row.key === 'war'
+    const security = chosen?.[isWar ? 'M25' : 'M14']
+    if (security !== undefined) row.security = security
+    if (!isWar && chosen?.M08 !== undefined) row.paymentWarrantyText = chosen.M08
   }
   if (issues.length) throw new PniSaveError(issues)
 
