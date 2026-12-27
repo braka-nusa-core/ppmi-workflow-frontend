@@ -1,11 +1,12 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Upload, FileText, File, Trash2, ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatDateTime } from '@/lib/format'
 import { useToast } from '@/context/ToastContext'
+import { apiErrorMessage } from '@/lib/api/errorMessage'
 import { uploadRfiDocument, deleteRfiDocument } from '@/lib/api/rfi'
 import { ConfirmModal } from '@/components/modal/BaseModal'
 import { useModal } from '@/hooks/useModal'
@@ -51,6 +52,16 @@ export function RfiAttachmentPanel({ rfiId, documents, canEdit }: RfiAttachmentP
   const inputRef = useRef<HTMLInputElement>(null)
   const deleteModal = useModal<RfiDocument>()
 
+  // One file per type (except "Other"): an uploaded type is locked until its file is deleted.
+  const uploaded = new Set(documents.map((d) => d.documentType))
+  const isLocked = (type: RfiDocumentType) => type !== 'OTHER' && uploaded.has(type)
+  const nextType = DOCUMENT_TYPE_OPTIONS.find((o) => !isLocked(o.value))!.value
+  const locked = isLocked(selectedType)
+
+  useEffect(() => {
+    if (locked) setSelectedType(nextType)
+  }, [locked, nextType])
+
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ['rfi-detail', rfiId] })
     queryClient.invalidateQueries({ queryKey: ['rfi-list'] })
@@ -63,7 +74,7 @@ export function RfiAttachmentPanel({ rfiId, documents, canEdit }: RfiAttachmentP
       invalidate()
       success('File Uploaded', 'The document has been uploaded.')
     },
-    onError: () => toastError('Upload failed', 'Could not upload the file. Please try again.'),
+    onError: (err) => toastError('Upload failed', apiErrorMessage(err, 'Could not upload the file.')),
   })
 
   const deleteMutation = useMutation({
@@ -77,10 +88,17 @@ export function RfiAttachmentPanel({ rfiId, documents, canEdit }: RfiAttachmentP
   })
 
   const addFiles = (incoming: FileList | null) => {
-    if (!incoming) return
-    Array.from(incoming)
-      .filter((f) => f.size <= MAX_SIZE_MB * 1024 * 1024)
-      .forEach((file) => uploadMutation.mutate({ file, documentType: selectedType }))
+    if (!incoming || locked || uploadMutation.isPending) return
+    const files = Array.from(incoming).slice(0, selectedType === 'OTHER' ? undefined : 1)
+    for (const file of files) {
+      if (file.size > MAX_SIZE_MB * 1024 * 1024) {
+        toastError('File too large', `${file.name} is larger than ${MAX_SIZE_MB}MB.`)
+        continue
+      }
+      uploadMutation.mutate({ file, documentType: selectedType })
+    }
+    // Lets the same file be picked again after it is deleted.
+    if (inputRef.current) inputRef.current.value = ''
   }
 
   const selectedLabel = DOCUMENT_TYPE_OPTIONS.find((opt) => opt.value === selectedType)?.label || selectedType
@@ -107,18 +125,23 @@ export function RfiAttachmentPanel({ rfiId, documents, canEdit }: RfiAttachmentP
                   {DOCUMENT_TYPE_OPTIONS.map((opt) => (
                     <button
                       key={opt.value}
+                      type="button"
+                      disabled={isLocked(opt.value)}
                       onClick={() => {
                         setSelectedType(opt.value)
                         setDropdownOpen(false)
                       }}
                       className={cn(
                         'w-full text-left px-3 py-2 text-[12px] hover:bg-[#f0f4f7] border-b border-[#f0f4f7] last:border-0',
+                        'disabled:cursor-not-allowed disabled:bg-[#f7f9fb] disabled:text-[#9aa3ad]',
                         selectedType === opt.value && 'bg-[#e8f3fb] text-[#123d6b] font-medium'
                       )}
                     >
                       <span className="flex items-center justify-between">
                         <span>{opt.label}</span>
-                        {opt.required && <span className="text-[10px] text-[#9b2020]">Required</span>}
+                        {uploaded.has(opt.value)
+                          ? <span className="text-[10px] text-[#1a5c38]">Uploaded ✓</span>
+                          : opt.required && <span className="text-[10px] text-[#9b2020]">Required</span>}
                       </span>
                     </button>
                   ))}
@@ -140,11 +163,11 @@ export function RfiAttachmentPanel({ rfiId, documents, canEdit }: RfiAttachmentP
             >
               <Upload size={18} className={isDragging ? 'text-[#123d6b]' : 'text-[#7a8fa3]'} />
               <p className="text-[12px] text-[#3a5068] font-medium">
-                Drop files here or <span className="text-[#123d6b] underline">browse</span>
+                {uploadMutation.isPending ? 'Uploading…' : <>Drop {selectedLabel} here or <span className="text-[#123d6b] underline">browse</span></>}
               </p>
               <p className="text-[11px] text-[#9aa3ad]">PDF, Word, Excel, Images — max {MAX_SIZE_MB}MB each</p>
               <input
-                ref={inputRef} type="file" multiple accept={ACCEPTED} className="hidden"
+                ref={inputRef} type="file" multiple={selectedType === 'OTHER'} accept={ACCEPTED} className="hidden"
                 onChange={(e) => addFiles(e.target.files)}
               />
             </div>

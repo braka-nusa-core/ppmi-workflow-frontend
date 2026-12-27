@@ -1,4 +1,4 @@
-import { RefreshCw, Download } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { format } from 'date-fns'
 
@@ -57,18 +57,6 @@ export function OverviewPageHeader({
         >
           <RefreshCw size={12} strokeWidth={2} />
           Refresh
-        </button>
-
-        <button
-          className={cn(
-            'flex items-center gap-1.5 h-8 px-3 rounded-md text-[12px] font-medium',
-            'text-[#3a5068] border border-[#d5e3ef] bg-white',
-            'hover:bg-[#f7f9fb] hover:border-[#b5cede]',
-            'transition-colors duration-100'
-          )}
-        >
-          <Download size={12} strokeWidth={2} />
-          Export
         </button>
       </div>
     </div>

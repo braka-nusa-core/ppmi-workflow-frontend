@@ -93,7 +93,7 @@ export function InvoiceDetailSidebar({
               Edit Invoice
             </Button>
             <Button variant="ghost" size="sm" icon={<Download size={12} />} className="w-full justify-start text-[#7a8fa3]" onClick={onDownload}>
-              Download PDF
+              Print / Save PDF
             </Button>
           </div>
         </div>

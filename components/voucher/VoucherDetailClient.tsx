@@ -25,6 +25,8 @@ import {
 } from '@/lib/api/voucher'
 import { fetchInvoiceDetail } from '@/lib/api/invoice'
 import { getVoucherActions } from '@/lib/adapters/voucher'
+import { VoucherAttachments } from './VoucherAttachments'
+import { asOfficePaper, officeKindOf } from '@/lib/voucherKinds'
 import { buildPaymentVoucherPaper, buildPaymentReceiptPaper, exactAmount } from '@/lib/finance-documents/papers'
 import { formatDate } from '@/lib/format'
 
@@ -76,11 +78,11 @@ export function VoucherDetailClient({ id }: { id: string }) {
 
   const a = getVoucherActions(v, { canUpdate: perms.canUpdate, canDelete: perms.canDelete, canApprove: perms.canApprove, userId: user?.id ?? null })
   const inv = invoiceQ.data
-  const voucherPaper = buildPaymentVoucherPaper({
+  const voucherPaper = asOfficePaper(buildPaymentVoucherPaper({
     voucherNumber: v.voucherNumber, voucherDate: v.voucherDate, bankName: v.bankName, bankAccountName: v.bankAccountName,
     bankAccountNumber: v.bankAccountNumber, currency: v.currency, amount: v.amount, description: v.description,
     signedByName: v.signedByName, acknowledgedByName: v.acknowledgedByName,
-  })
+  }), officeKindOf(v.voucherNumber))
   const receiptPaper = buildPaymentReceiptPaper({
     voucherNumber: v.voucherNumber, dateOfInception: inv?.policy?.periodStart, typeOfInsurance: inv?.insuranceTypeLabel,
     theInsured: inv?.billToName ?? v.invoice?.billToName, invoiceNumber: v.invoice?.invoiceNumber, vesselName: v.invoice?.vesselName ?? inv?.vesselName,
@@ -97,6 +99,13 @@ export function VoucherDetailClient({ id }: { id: string }) {
           <VoucherStatusBadge status={v.status} /><VoucherTypeBadge type={v.type} />
           {v.paidAt && <span className="text-[11px] font-medium text-[#1a5c38]">Paid {formatDate(v.paidAt)}</span>}
         </div>
+
+        <VoucherAttachments
+          voucherId={v.id}
+          documents={v.documents ?? []}
+          canUpload={perms.canUpdate}
+          canRemove={perms.canUpdate && (v.status === 'DRAFT' || v.status === 'REJECTED')}
+        />
 
         {v.status === 'REJECTED' && v.rejectionNotes && (
           <section role="alert" className="rounded border border-[#f0a0a0] bg-[#fdecea] p-3 text-[12px] text-[#8c1f1f]">

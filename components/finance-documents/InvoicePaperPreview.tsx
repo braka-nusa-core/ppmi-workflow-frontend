@@ -116,7 +116,7 @@ export function InvoicePaperPreview({ paper: p }: { paper: InvoicePaper }) {
                 <td style={{ border: BORDER, padding: '6px', fontWeight: 700, whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{p.payment.details}</td>
               </tr></tbody>
             </table>
-            <div style={{ width: 170, textAlign: 'center', paddingTop: 60, fontWeight: 700, fontSize: 11.5 }}>Head Finance</div>
+            <div style={{ width: 170, textAlign: 'center', paddingTop: 60, fontWeight: 700, fontSize: 11.5 }}>Direktur</div>
           </div>
           <div style={{ fontSize: 11, marginTop: 8 }}>
             <div>Email Proof Of Payment :</div>

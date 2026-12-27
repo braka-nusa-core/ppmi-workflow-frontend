@@ -29,7 +29,7 @@ function Section({ title, count, shown, limit, action, children }: { title: stri
   )
 }
 
-/** GET /finance/verification-queue — what waits for the head of Finance, oldest first. */
+/** GET /finance/verification-queue — what waits for Direktur, oldest first. */
 export function VerificationQueueClient() {
   const { canRead } = usePaymentPermissions()
   const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['finance-verification-queue'], queryFn: fetchVerificationQueue, enabled: canRead })

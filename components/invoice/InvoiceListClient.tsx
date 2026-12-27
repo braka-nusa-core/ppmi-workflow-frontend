@@ -111,7 +111,11 @@ export function InvoiceListClient() {
                 </tbody>
               </table>
               {(data.items ?? []).length === 0 && (
-                <div className="p-8 text-center text-gray-500">No invoices found</div>
+                <div className="p-8 text-center text-gray-500">
+                  {filters.q || filters.status || filters.currency
+                    ? 'No invoices match your search or filters.'
+                    : 'No invoices yet. Click New Invoice to create one from an approved request.'}
+                </div>
               )}
             </div>
 

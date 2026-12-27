@@ -1,44 +1,42 @@
 'use client'
 
-import { useRouter } from 'next/navigation'
-import { FileText } from 'lucide-react'
-import { Button } from '@/components/ui/Button'
+import Link from 'next/link'
+import { useQuery } from '@tanstack/react-query'
 import { PageHeader } from '@/components/layout/PageHeader'
+import { useAuth } from '@/context/AuthContext'
+import { apiErrorMessage } from '@/lib/api/errorMessage'
+import { fetchInvoiceList } from '@/lib/api/invoice'
 
-/**
- * Global Payment List — Backend does NOT support global payment listing.
- * Payments are always invoice-scoped. Users must navigate to individual
- * invoices to view and record payments.
- *
- * This page serves as a redirect/guidance page.
- */
+/** The backend has no global payment list: payments belong to an invoice, so list the invoices still to be paid. */
 export function PaymentListClient() {
-  const router = useRouter()
+  const { can } = useAuth()
+  const invoices = useQuery({ queryKey: ['invoice-list', 'payment-page'], queryFn: () => fetchInvoiceList({ limit: 100 }) })
+  const open = (invoices.data?.items ?? []).filter((i) => i.status !== 'PAID')
 
   return (
     <>
-      <PageHeader
-        title="Incoming Payments"
-        description="View and manage payments received from clients"
-        breadcrumbs={[{ label: 'Payments' }]}
-      />
-
-      <div className="flex items-center justify-center min-h-[400px] px-4">
-        <div className="text-center max-w-md">
-          <div className="flex items-center justify-center w-14 h-14 rounded-lg bg-[#e8f3fb] mx-auto mb-4">
-            <FileText size={24} className="text-[#123d6b]" strokeWidth={1.5} />
-          </div>
-          <h2 className="text-[16px] font-semibold text-[#18273a] mb-2">View Payments by Invoice</h2>
-          <p className="text-[13px] text-[#7a8fa3] mb-6">
-            Payments are managed within each invoice. Navigate to an invoice to view its payment history, record new payments, or manage existing ones.
-          </p>
-          <Button
-            variant="primary"
-            onClick={() => router.push('/dashboard/invoice')}
-          >
-            Go to Invoices
-          </Button>
+      <PageHeader title="Incoming Payments" description="Invoices waiting for the client's payment" breadcrumbs={[{ label: 'Payments' }]} />
+      <div className="page-container">
+        <div className="card px-4 py-2 text-[13px]">
+          {invoices.isLoading && <p role="status" className="py-3 text-[#7a8fa3]">Loading…</p>}
+          {invoices.isError && <p role="alert" className="py-3 text-[#8c1f1f]">{apiErrorMessage(invoices.error, 'Could not load invoices.')}</p>}
+          {invoices.isSuccess && open.length === 0 && <p className="py-3 text-[#7a8fa3]">No invoice is waiting for payment.</p>}
+          {open.map((i) => (
+            <div key={i.id} className="flex flex-wrap items-center justify-between gap-3 py-3 border-b border-[#f0f4f7] last:border-0">
+              <div>
+                <Link href={`/dashboard/invoice/${i.id}`} className="font-medium text-[#123d6b] hover:underline">{i.invoiceNumber}</Link>
+                <p className="text-[11px] text-[#7a8fa3]">{[i.billToName, i.vesselName, i.status.replace(/_/g, ' ').toLowerCase()].filter(Boolean).join(', ')}</p>
+              </div>
+              <div className="flex items-center gap-4">
+                {i.grandTotal && <span className="tabular-nums">{i.currency} {Number(i.grandTotal).toLocaleString('id-ID')}</span>}
+                {can('payment', 'create') && (
+                  <Link href={`/dashboard/payment/new?invoiceId=${i.id}`} className="font-semibold underline text-[#123d6b]">Record payment</Link>
+                )}
+              </div>
+            </div>
+          ))}
         </div>
+        <Link href="/dashboard/invoice" className="inline-block mt-3 text-[12px] underline text-[#123d6b]">See all invoices, including paid ones</Link>
       </div>
     </>
   )

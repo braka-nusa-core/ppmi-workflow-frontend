@@ -100,6 +100,11 @@ export function PolicyDetailClient({ id }: PolicyDetailClientProps) {
                 Edit
               </Button>
             )}
+            {canUpdate && policy.status === 'PLACEMENT_COMPLETED' && (
+              <Button variant="primary" size="sm" onClick={() => router.push(`${ROUTES.rfi.new}?policyId=${id}`)}>
+                Create request for invoice
+              </Button>
+            )}
             {canComplete && (
               <Button
                 variant="primary" size="sm" icon={<CheckCircle2 size={13} />}

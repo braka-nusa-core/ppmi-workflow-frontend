@@ -1,10 +1,13 @@
 'use client'
 
-import { useMemo, useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { useMemo } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { useQuery } from '@tanstack/react-query'
 import { Plus, ArrowUpCircle, AlertCircle } from 'lucide-react'
 import { fetchOutgoingPaymentList } from '@/lib/api/outgoingPayment'
+import { fetchPolicyList } from '@/lib/api/policy'
+import { apiErrorMessage } from '@/lib/api/errorMessage'
+import { Select } from '@/components/ui/Input'
 import { Button } from '@/components/ui/Button'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { ErrorState } from '@/components/feedback/ErrorState'
@@ -15,7 +18,12 @@ import type { PolicyParticipantWithPayment, OutgoingPaymentItem, OutgoingInstall
 
 export function OutgoingPaymentListClient() {
   const router = useRouter()
-  const [selectedPolicyId, setSelectedPolicyId] = useState<string>('')
+  // The chosen policy lives in the URL, so "back" and shared links keep it.
+  const selectedPolicyId = useSearchParams().get('policyId') ?? ''
+  const selectPolicy = (id: string) => router.push(id ? `${ROUTES.outgoingPayment.list}?policyId=${id}` : ROUTES.outgoingPayment.list)
+  const policies = useQuery({ queryKey: ['policy-list', 'outgoing-picker'], queryFn: () => fetchPolicyList({ pageSize: 100 }) })
+  const policyOptions = (policies.data?.data ?? []).map((p) => ({ value: p.id, label: [p.policyNumber, p.clientName].filter(Boolean).join(', ') }))
+  const policyNumber = policies.data?.data.find((p) => p.id === selectedPolicyId)?.policyNumber
 
   const { data: paymentData, isLoading, isError, refetch } = useQuery({
     queryKey: ['outgoing-payment-list', selectedPolicyId],
@@ -51,9 +59,18 @@ export function OutgoingPaymentListClient() {
               <p className="text-muted-foreground mb-4">
                 Outgoing payments are organized by policy. Select a policy to view its participant payments.
               </p>
-              <Button onClick={() => router.push(ROUTES.policy.list)}>
-                Go to Policies
-              </Button>
+              <div className="max-w-md mx-auto text-left">
+                <Select
+                  aria-label="Policy"
+                  className="w-full"
+                  placeholder={policies.isLoading ? 'Loading policies…' : 'Choose a policy'}
+                  options={policyOptions}
+                  value=""
+                  onChange={(e) => selectPolicy(e.target.value)}
+                />
+                {policies.isError && <p role="alert" className="text-[12px] text-[#8c1f1f] mt-1">{apiErrorMessage(policies.error, 'Could not load policies.')}</p>}
+                {policies.isSuccess && policyOptions.length === 0 && <p className="text-[12px] text-[#7a8fa3] mt-1">No policy yet. Issue a policy first.</p>}
+              </div>
             </div>
           </div>
         </div>
@@ -65,10 +82,10 @@ export function OutgoingPaymentListClient() {
     <>
       <PageHeader
         title="Outgoing Payment"
-        description={`Policy: ${paymentData?.policyId || 'Loading...'}`}
+        description={policyNumber ? `Policy: ${policyNumber}` : undefined}
         breadcrumbs={[{ label: 'Outgoing Payment' }]}
         actions={
-          <Button variant="ghost" size="sm" onClick={() => setSelectedPolicyId('')}>
+          <Button variant="ghost" size="sm" onClick={() => selectPolicy('')}>
             Change Policy
           </Button>
         }
@@ -187,7 +204,7 @@ function ParticipantCard({
                     </div>
                     <div className="flex gap-2">
                       {inst.proofUrl && (
-                        <Button variant="ghost" size="sm">
+                        <Button variant="ghost" size="sm" onClick={() => window.open(inst.proofUrl ?? '', '_blank', 'noopener,noreferrer')}>
                           View Proof
                         </Button>
                       )}

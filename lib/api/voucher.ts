@@ -60,3 +60,13 @@ export async function markVoucherPaid(id: string, paidAt: string): Promise<Vouch
   if (!iso) throw new Error('Payment date is required')
   return unwrap<VoucherDocument>(await post<WireEnvelope<VoucherDocument>>(`${BASE}/${id}/mark-paid`, { paidAt: iso }))
 }
+
+export async function uploadVoucherAttachment(voucherId: string, file: File): Promise<void> {
+  const data = new FormData()
+  data.append('file', file)
+  await post(`${BASE}/${voucherId}/documents`, data, { headers: { 'Content-Type': 'multipart/form-data' } })
+}
+
+export async function deleteVoucherAttachment(voucherId: string, documentId: string): Promise<void> {
+  await del(`${BASE}/${voucherId}/documents/${documentId}`)
+}

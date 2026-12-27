@@ -139,6 +139,8 @@ export interface BackendInsuranceCompany {
   code:   string
   name:   string
   status?: string | null
+  contactPerson?: string | null
+  email?: string | null
 }
 
 export interface BackendInsuranceCompanyListData {

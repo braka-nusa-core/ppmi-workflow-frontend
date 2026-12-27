@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Plus, Upload, Trash2, Download, CheckCircle2, Clock } from 'lucide-react'
 import {
-  fetchOutgoingPaymentDetail, createOutgoingInstallment, deleteOutgoingInstallment,
+  fetchOutgoingPaymentDetail, fetchOutgoingPaymentList, createOutgoingInstallment, deleteOutgoingInstallment,
   payOutgoingInstallment, uploadOutgoingInstallmentProof,
 } from '@/lib/api/outgoingPayment'
 import { Button } from '@/components/ui/Button'
@@ -47,6 +47,12 @@ export function OutgoingPaymentDetailClient({ id }: OutgoingPaymentDetailClientP
     enabled: !!policyId,
   })
 
+  const list = useQuery({
+    queryKey: ['outgoing-payment-list', policyId],
+    queryFn:  () => fetchOutgoingPaymentList(policyId),
+    enabled:  !!policyId,
+  })
+
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['outgoing-payment-detail', id] })
     queryClient.invalidateQueries({ queryKey: ['outgoing-payment-list'] })
@@ -60,7 +66,7 @@ export function OutgoingPaymentDetailClient({ id }: OutgoingPaymentDetailClientP
     onSuccess: (res) => {
       refresh(); closeDialogs()
       if (res.deleted) success('Deleted', 'Planned installment removed.')
-      else success('Deletion Requested', 'Waiting for Head of Finance approval.')
+      else success('Deletion Requested', 'Waiting for Direktur approval.')
     },
     onError: (e) => setDialogError(apiErrorMessage(e, 'Could not delete the installment.')),
   })
@@ -115,10 +121,10 @@ export function OutgoingPaymentDetailClient({ id }: OutgoingPaymentDetailClientP
         description="Payment to insurance company participant"
         breadcrumbs={[
           { label: 'Outgoing Payment', href: ROUTES.outgoingPayment.list },
-          { label: payment.id },
+          { label: 'Detail' },
         ]}
         actions={
-          <Button variant="ghost" size="sm" onClick={() => router.push(ROUTES.outgoingPayment.list)}>
+          <Button variant="ghost" size="sm" onClick={() => router.push(`${ROUTES.outgoingPayment.list}?policyId=${policyId}`)}>
             <ArrowLeft className="w-4 h-4 mr-2" />
             Back
           </Button>
@@ -135,8 +141,8 @@ export function OutgoingPaymentDetailClient({ id }: OutgoingPaymentDetailClientP
             <div className="card-body">
               <div className="grid grid-cols-2 gap-6">
                 <div>
-                  <p className="text-xs uppercase tracking-wide text-muted-foreground mb-1">Participant ID</p>
-                  <p className="text-sm">{payment.participantId}</p>
+                  <p className="text-xs uppercase tracking-wide text-muted-foreground mb-1">Insurance Company</p>
+                  <p className="text-sm">{list.data?.participants.find((p) => p.id === payment.participantId)?.insuranceCompany.name ?? '—'}</p>
                 </div>
                 <div>
                   <p className="text-xs uppercase tracking-wide text-muted-foreground mb-1">Status</p>
@@ -256,7 +262,7 @@ export function OutgoingPaymentDetailClient({ id }: OutgoingPaymentDetailClientP
         </div>
       </div>
 
-      {/* Planned installment: plain confirmation. Paid installment: reason + Head of Finance approval. */}
+      {/* Planned installment: plain confirmation. Paid installment: reason + Direktur approval. */}
       <ConfirmDialog
         open={!!deleting && !deleting.isPaid} onClose={closeDialogs} title="Delete planned installment" variant="danger" confirmLabel="Delete"
         message={deleting ? `Delete the planned installment of ${formatCurrency(parseFloat(deleting.amount), currency)}?${dialogError ? ` Error: ${dialogError}` : ''}` : ''}
@@ -265,7 +271,7 @@ export function OutgoingPaymentDetailClient({ id }: OutgoingPaymentDetailClientP
       />
       <ReasonDialog
         open={!!deleting && deleting.isPaid} onClose={closeDialogs} title="Request deletion of paid installment" submitLabel="Submit request" variant="danger"
-        description="This installment is already paid. It is NOT deleted until the Head of Finance approves the request."
+        description="This installment is already paid. It is NOT deleted until Direktur approves the request."
         loading={deleteMutation.isPending} error={dialogError}
         onSubmit={(reason) => deleting && deleteMutation.mutate({ installment: deleting, reason })}
       />

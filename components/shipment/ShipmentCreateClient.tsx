@@ -95,6 +95,8 @@ export function ShipmentCreateClient() {
                 </p>
               ) : invoicesLoading ? (
                 <p className="text-[12px] text-[#7a8fa3]">Loading invoices…</p>
+              ) : (invoices?.items ?? []).length === 0 ? (
+                <p className="text-[12px] text-[#7a8fa3]">No invoice yet. Create an invoice first.</p>
               ) : (
                 <ul className="max-h-56 overflow-y-auto rounded border border-[#d5e3ef] divide-y divide-[#edf1f5]" aria-label="Invoices">
                   {(invoices?.items ?? []).map((i) => (

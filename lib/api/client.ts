@@ -55,6 +55,9 @@ apiClient.interceptors.request.use(
 apiClient.interceptors.response.use(
   (response) => response,
   (error: AxiosError) => {
+    // Our own request interceptor's refusal (writes disabled) is already an ApiError — keep its message.
+    if ((error as { name?: string }).name === 'WritesDisabled') return Promise.reject(error)
+
     const apiError: ApiError = {
       status:  error.response?.status ?? 0,
       message: 'An unexpected error occurred',

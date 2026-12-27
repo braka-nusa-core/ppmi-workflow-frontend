@@ -138,7 +138,7 @@ export function mapValidatePlacementResult(p: PlacementState): ValidatePlacement
 }
 
 export function mapInsuranceCompany(c: BackendInsuranceCompany): InsuranceCompanyOption {
-  return { id: c.id, code: c.code, name: c.name }
+  return { id: c.id, code: c.code, name: c.name, status: c.status, contactPerson: c.contactPerson, email: c.email }
 }
 
 // ════════════════════════════════════════════════════════════════

@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/Button'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { fetchInvoiceDetail, updateInvoice, previewInvoice } from '@/lib/api/invoice'
 import type { InvoicePreview } from '@/types/invoice'
+import { cleanInvoiceValues, toDateInput } from '@/lib/invoiceForm'
 import { InvoiceFormSections } from './InvoiceFormSections'
 import { InvoicePreviewPanel } from './InvoicePreviewPanel'
 
@@ -24,18 +25,21 @@ export function InvoiceEditClient({ id }: Props) {
   const [apiError, setApiError] = useState<string | null>(null)
   const [preview, setPreview] = useState<InvoicePreview | null>(null)
 
+  const [previewError, setPreviewError] = useState(false)
+
   const form = useForm<CreateInvoiceFormData>({
-    resolver: zodResolver(createInvoiceSchema),
+    resolver: (values, context, options) => zodResolver(createInvoiceSchema)(cleanInvoiceValues(values, null), context, options),
     defaultValues: {
       currency: 'IDR',
       paymentTermDays: 14,
       items: [],
-      issueDate: new Date(),
+      issueDate: toDateInput(new Date()),
     },
   })
 
   const { handleSubmit, formState: { errors }, setValue, watch, reset } = form
   const formValues = watch()
+  const previewKey = JSON.stringify(formValues)
 
   // Fetch existing invoice
   const { data: invoice, isLoading } = useQuery({
@@ -48,8 +52,8 @@ export function InvoiceEditClient({ id }: Props) {
     if (!invoice) return
     reset({
       invoiceNumber: invoice.invoiceNumber,
-      issueDate: new Date(invoice.issueDate ?? new Date()),
-      dueDate: new Date(invoice.dueDate ?? new Date()),
+      issueDate: toDateInput(invoice.issueDate ?? new Date()),
+      dueDate: toDateInput(invoice.dueDate ?? new Date()),
       paymentTermDays: invoice.paymentTermDays ?? 14,
       currency: invoice.currency,
       insuranceTypeLabel: invoice.insuranceTypeLabel ?? undefined,
@@ -95,17 +99,20 @@ export function InvoiceEditClient({ id }: Props) {
     const timer = setTimeout(async () => {
       if (!formValues.items?.length || !formValues.billToName || !formValues.currency) return
       try {
-        const result = await previewInvoice({
+        const result = await previewInvoice(cleanInvoiceValues({
           ...formValues,
-          issueDate: formValues.issueDate ?? new Date(),
-        })
+          issueDate: formValues.issueDate || new Date(),
+        }))
         setPreview(result)
+        setPreviewError(false)
       } catch {
-        // Silently fail preview
+        setPreviewError(true)
       }
     }, 500)
     return () => clearTimeout(timer)
-  }, [formValues])
+  // Keyed on the values: watch() returns a new object every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewKey])
 
   const updateMutation = useMutation({
     mutationFn: (data: CreateInvoiceFormData) => updateInvoice(id, data),
@@ -194,6 +201,9 @@ export function InvoiceEditClient({ id }: Props) {
 
         {/* RIGHT: Live Preview - stacks below on mobile/tablet */}
         <div className="w-full lg:w-[480px] lg:border-l bg-gray-50 overflow-y-auto">
+          {previewError && (
+            <p role="status" className="px-6 pt-4 text-xs text-amber-700">Totals are not up to date. Complete the item descriptions and check the amounts.</p>
+          )}
           <InvoicePreviewPanel formValues={formValues} preview={preview} />
         </div>
       </div>

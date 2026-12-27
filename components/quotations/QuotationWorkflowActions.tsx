@@ -5,7 +5,8 @@ import { useState } from 'react'
 import { Send, Check, X, RotateCcw, ShieldCheck, AlertTriangle } from 'lucide-react'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
-import { Input, Textarea } from '@/components/ui/Input'
+import { Textarea } from '@/components/ui/Input'
+import { InsuranceCompanyPicker } from '@/components/quotations/InsuranceCompanyPicker'
 import { useToast } from '@/context/ToastContext'
 import { useAuth } from '@/context/AuthContext'
 import { isTechnicalUnitOwner } from '@/lib/quotationEditability'
@@ -142,11 +143,7 @@ export function QuotationWorkflowActions({ quotationId, status, technicalUnit, o
             </Button>
           ) : (
             <div className="flex flex-col gap-2 pt-2 border-t border-[#edf1f5] mt-2">
-              <Input
-                placeholder="Insurance Company ID"
-                value={insuranceCompanyId}
-                onChange={(e) => setInsuranceCompanyId(e.target.value)}
-              />
+              <InsuranceCompanyPicker value={insuranceCompanyId} onChange={setInsuranceCompanyId} />
               <Textarea placeholder="Optional note…" rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
               <div className="flex gap-2 justify-end">
                 <Button variant="ghost" size="sm" onClick={closePanel}>Cancel</Button>

@@ -119,7 +119,7 @@ export type DeleteInstallmentResult =
 
 /**
  * DELETE /outgoing-installments/:id — a PLANNED installment is deleted at once (no reason needed);
- * a PAID one needs a `reason` and becomes an approval request for the head of Finance (nothing is deleted yet).
+ * a PAID one needs a `reason` and becomes an approval request for Direktur (nothing is deleted yet).
  */
 export async function deleteOutgoingInstallment(installmentId: string, reason?: string): Promise<DeleteInstallmentResult> {
   const r = reason?.trim()

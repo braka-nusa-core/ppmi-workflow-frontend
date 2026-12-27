@@ -1,6 +1,6 @@
 // Finance payment permissions (resource `payment`) — controllers in src/payments:
 //   read    list/detail (AR, AP, approvals)           create  record AR payment, create AP payment/installment
-//   update  edit, proof, pay, refund/delete REQUESTS  approve verify an AR payment; approve/reject approval requests (Head Finance)
+//   update  edit, proof, pay, refund/delete REQUESTS  approve verify an AR payment; approve/reject approval requests (Direktur)
 // Write flags are false in NEXT_PUBLIC_DEMO_MODE. The backend stays authoritative (recorder ≠ verifier, requester ≠ approver).
 import { useAuth } from '@/context/AuthContext'
 import { IS_DEMO_MODE } from '@/lib/demo/demoMode'

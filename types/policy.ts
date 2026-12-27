@@ -102,6 +102,9 @@ export interface InsuranceCompanyOption {
   id:   string
   code: string
   name: string
+  status?: string | null
+  contactPerson?: string | null
+  email?: string | null
 }
 
 // ─── Validation result ────────────────────────────────────────────

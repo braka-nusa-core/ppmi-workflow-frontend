@@ -3,7 +3,7 @@
 //   create                   POST  /vouchers                          → voucher:create
 //   edit, submit, mark-paid  PATCH /vouchers/:id, POST …/submit|mark-paid → voucher:update (vouchers.controller.ts)
 //   delete                   DELETE /vouchers/:id                     → voucher:delete
-//   approve, reject          POST  /vouchers/:id/approve|reject       → voucher:approve (Head Finance; maker ≠ approver is enforced by the backend)
+//   approve, reject          POST  /vouchers/:id/approve|reject       → voucher:approve (Direktur; maker ≠ approver is enforced by the backend)
 // Write flags are false in NEXT_PUBLIC_DEMO_MODE.
 import { useAuth } from '@/context/AuthContext'
 import { IS_DEMO_MODE } from '@/lib/demo/demoMode'

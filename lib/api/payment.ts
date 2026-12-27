@@ -14,7 +14,7 @@ import {
 
 /**
  * Incoming Payment (AR) API. Backend: incoming-payments.controller.ts (no global prefix; `{ success, data }`; `_id`).
- * Refund and delete do NOT act immediately: they create a PaymentApprovalRequest for the head of Finance.
+ * Refund and delete do NOT act immediately: they create a PaymentApprovalRequest for Direktur.
  */
 const MULTIPART = { headers: { 'Content-Type': 'multipart/form-data' } }
 

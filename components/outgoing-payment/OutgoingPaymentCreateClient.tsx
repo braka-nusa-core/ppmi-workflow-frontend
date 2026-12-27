@@ -4,10 +4,10 @@ import { useEffect, useMemo } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Save, X } from 'lucide-react'
 import { createOutgoingPaymentSchema, type CreateOutgoingPaymentFormData } from '@/lib/validations/outgoingPayment'
-import { createOutgoingPayment } from '@/lib/api/outgoingPayment'
+import { createOutgoingPayment, fetchOutgoingPaymentList } from '@/lib/api/outgoingPayment'
 import { Button } from '@/components/ui/Button'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { FormField, FormSection } from '@/components/form/FormField'
@@ -24,6 +24,14 @@ export function OutgoingPaymentCreateClient() {
 
   const policyIdParam = searchParams.get('policyId') ?? ''
   const participantIdParam = searchParams.get('participantId') ?? ''
+
+  // Names instead of IDs, and the insurer's share as the starting amount.
+  const list = useQuery({
+    queryKey: ['outgoing-payment-list', policyIdParam],
+    queryFn:  () => fetchOutgoingPaymentList(policyIdParam),
+    enabled:  !!policyIdParam,
+  })
+  const participant = list.data?.participants.find((p) => p.id === participantIdParam)
 
   const form = useForm<CreateOutgoingPaymentFormData>({
     resolver: zodResolver(createOutgoingPaymentSchema),
@@ -45,6 +53,11 @@ export function OutgoingPaymentCreateClient() {
     if (participantIdParam) setValue('policyParticipantId', participantIdParam)
   }, [policyIdParam, participantIdParam, setValue])
 
+  useEffect(() => {
+    const suggested = Number(participant?.suggestedAmount)
+    if (suggested > 0) setValue('amount', suggested)
+  }, [participant?.suggestedAmount, setValue])
+
   const createMutation = useMutation({
     mutationFn: (data: CreateOutgoingPaymentFormData) => createOutgoingPayment(data.policyId, data),
     onSuccess: (result, variables) => {
@@ -62,7 +75,7 @@ export function OutgoingPaymentCreateClient() {
 
   const cancel = () => {
     reset()
-    router.push(ROUTES.outgoingPayment.list)
+    router.push(policyIdParam ? `${ROUTES.outgoingPayment.list}?policyId=${policyIdParam}` : ROUTES.outgoingPayment.list)
   }
 
   return (
@@ -93,20 +106,8 @@ export function OutgoingPaymentCreateClient() {
           <div className="card-body">
             <form className="space-y-6" onSubmit={handleSubmit(onSubmit)}>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <FormField label="Policy" error={errors.policyId?.message}>
-                  <Input
-                    {...register('policyId')}
-                    placeholder="Policy ID"
-                    disabled
-                  />
-                </FormField>
-
-                <FormField label="Participant" error={errors.policyParticipantId?.message}>
-                  <Input
-                    {...register('policyParticipantId')}
-                    placeholder="Participant ID"
-                    disabled
-                  />
+                <FormField label="Insurance Company" error={errors.policyParticipantId?.message ?? errors.policyId?.message} className="md:col-span-2">
+                  <Input readOnly disabled value={participant ? `${participant.insuranceCompany.name} (${participant.role}, ${participant.share}%)` : list.isLoading ? 'Loading…' : ''} />
                 </FormField>
 
                 <FormField label="Amount" error={errors.amount?.message}>

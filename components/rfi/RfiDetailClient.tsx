@@ -3,6 +3,8 @@
 import { useRouter } from 'next/navigation'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ClipboardList, Pencil, ArrowLeft, Send } from 'lucide-react'
+import { useAuth } from '@/context/AuthContext'
+import { apiErrorMessage } from '@/lib/api/errorMessage'
 import { fetchRfiDetail, submitRfi, approveRfi, returnRfi } from '@/lib/api/rfi'
 import { Button } from '@/components/ui/Button'
 import { PageHeader } from '@/components/layout/PageHeader'
@@ -27,6 +29,7 @@ export function RfiDetailClient({ id }: RfiDetailClientProps) {
   const router = useRouter()
   const queryClient = useQueryClient()
   const perms = useRfiPermissions()
+  const { can } = useAuth()
   const { success, error: toastError } = useToast()
 
   const [approveDialogOpen, setApproveDialogOpen] = useState(false)
@@ -50,8 +53,8 @@ export function RfiDetailClient({ id }: RfiDetailClientProps) {
       invalidate()
       success('Submitted to Finance', 'The RFI has been submitted and Finance has been notified.')
     },
-    onError: () => {
-      toastError('Submit failed', 'Could not submit. Ensure all required documents are uploaded.')
+    onError: (err) => {
+      toastError('Submit failed', apiErrorMessage(err, 'Could not submit the RFI.'))
     },
   })
 
@@ -63,8 +66,8 @@ export function RfiDetailClient({ id }: RfiDetailClientProps) {
       setApproveNotes('')
       success('RFI Approved', 'The RFI has been approved and is ready for voucher creation.')
     },
-    onError: () => {
-      toastError('Approve failed', 'Could not approve the RFI.')
+    onError: (err) => {
+      toastError('Approve failed', apiErrorMessage(err, 'Could not approve the RFI.'))
     },
   })
 
@@ -76,8 +79,8 @@ export function RfiDetailClient({ id }: RfiDetailClientProps) {
       setReturnNotes('')
       success('RFI Returned', 'The RFI has been returned to Technical for revision.')
     },
-    onError: () => {
-      toastError('Return failed', 'Could not return the RFI.')
+    onError: (err) => {
+      toastError('Return failed', apiErrorMessage(err, 'Could not return the RFI.'))
     },
   })
 
@@ -100,6 +103,19 @@ export function RfiDetailClient({ id }: RfiDetailClientProps) {
   const requiredIncomplete = rfi.checklist.filter((c) => c.required && !c.uploaded)
   const { canSubmit, canEditDoc, canReview: canApprove } = getRfiActions(perms, rfi.status, requiredIncomplete.length)
 
+  const missing = requiredIncomplete
+    .map((c) => ({ POLICY_DOCUMENT: 'Policy Document', SIGNED_QS: 'Signed Quotation Slip', CN_DN: 'Credit/Debit Note' } as Record<string, string>)[c.documentType] ?? c.documentType)
+    .join(', ')
+  const editableStatus = rfi.status === 'DRAFT' || rfi.status === 'RETURNED_TO_TECHNICAL'
+  const lastReturn = [...(rfi.reviews ?? [])]
+    .filter((r) => r.action === 'RETURNED')
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
+  const nextStep = editableStatus
+    ? (missing ? `Upload the required documents: ${missing}.` : 'All required documents are uploaded. Submit to Finance.')
+    : rfi.status === 'RFI_SUBMITTED'
+      ? 'Waiting for Finance to approve or return this request.'
+      : 'Approved by Finance. This request is ready for invoicing.'
+
   return (
     <div className="page-container">
       <PageHeader
@@ -119,8 +135,14 @@ export function RfiDetailClient({ id }: RfiDetailClientProps) {
                 Edit
               </Button>
             )}
-            {canSubmit && (
+            {rfi.status === 'READY_FOR_INVOICE' && can('invoice', 'create') && (
+              <Button variant="primary" size="sm" onClick={() => router.push(`${ROUTES.invoice.new}?requestInvoiceId=${rfi.id}`)}>
+                Create invoice
+              </Button>
+            )}
+            {perms.canSubmit && editableStatus && (
               <Button
+                disabled={!canSubmit}
                 variant="primary" size="sm" icon={<Send size={13} />}
                 loading={submitMutation.isPending}
                 onClick={() => submitMutation.mutate()}
@@ -166,6 +188,13 @@ export function RfiDetailClient({ id }: RfiDetailClientProps) {
       </div>
 
       <div className="flex flex-col gap-4 max-w-3xl">
+        <div role="status" className="rounded-lg border border-[#93c4e5] bg-[#e8f3fb] px-4 py-3 text-[13px] text-[#123d6b]">
+          {rfi.status === 'RETURNED_TO_TECHNICAL' && lastReturn?.notes && (
+            <p className="mb-1 text-[#7a3800]">Returned by Finance: {lastReturn.notes}</p>
+          )}
+          <p><span className="font-semibold">Next step:</span> {nextStep}</p>
+        </div>
+
         <div className="card">
           <div className="card-header">
             <h3 className="text-[13px] font-semibold text-[#18273a]">Request Information</h3>

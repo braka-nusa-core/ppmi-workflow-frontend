@@ -4,19 +4,22 @@
 // Policy Number is required; Policy Date, Period and the policy document are optional (backend issuePolicySchema).
 
 import { useEffect, useState } from 'react'
+import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Save, X, Shield, AlertTriangle } from 'lucide-react'
 import { createPolicySchema, type CreatePolicyFormData } from '@/lib/validations/policy'
-import { createPolicy } from '@/lib/api/policy'
-import { fetchQuotation } from '@/lib/api/quotations'
+import { createPolicy, fetchPlacement } from '@/lib/api/policy'
+import { fetchQuotation, fetchQuotations } from '@/lib/api/quotations'
 import { apiErrorMessage } from '@/lib/api/errorMessage'
 import { Button } from '@/components/ui/Button'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { FormField, FormSection } from '@/components/form/FormField'
-import { Input } from '@/components/ui/Input'
+import { Input, Select } from '@/components/ui/Input'
+import { useAuth } from '@/context/AuthContext'
+import { isTechnicalUnitOwner } from '@/lib/quotationEditability'
 import { useToast } from '@/context/ToastContext'
 import { ROUTES } from '@/config/routes'
 
@@ -40,6 +43,20 @@ export function PolicyCreateClient() {
     enabled:  !!quotationIdFromUrl,
   })
   const notApproved = !!qs && qs.status !== 'INSURANCE_APPROVED'
+
+  // Choices for the Quotation field: insurer-approved quotations owned by the user's unit (the backend enforces both).
+  const { user } = useAuth()
+  const quotations = useQuery({ queryKey: ['quotations', 'ready-for-policy'], queryFn: fetchQuotations })
+  const ready = (quotations.data ?? []).filter((q) => q.status === 'INSURANCE_APPROVED' && isTechnicalUnitOwner(q, user))
+  const options = ready.map((q) => ({ value: q.id, label: [q.quotationNumber, q.client?.name].filter(Boolean).join(', ') }))
+  if (qs && !ready.some((q) => q.id === qs.id)) options.push({ value: qs.id, label: qs.quotationNumber })
+
+  // Read-only preview of what will be attached to the policy.
+  const placement = useQuery({
+    queryKey: ['quotation-placement', quotationIdFromUrl],
+    queryFn:  () => fetchPlacement(quotationIdFromUrl),
+    enabled:  !!quotationIdFromUrl,
+  })
 
   const form = useForm<CreatePolicyFormData>({
     resolver: zodResolver(createPolicySchema),
@@ -106,14 +123,44 @@ export function PolicyCreateClient() {
         <form onSubmit={handleSubmit(onSubmit)} noValidate>
           <FormSection title="Policy Details" columns={2}>
             <FormField label="Quotation" required className="col-span-2" error={errors.quotationId?.message}>
-              <Input
-                value={qs?.quotationNumber ?? quotationIdFromUrl ?? ''}
-                readOnly
-                disabled
-                className="bg-[#f7f9fb] cursor-not-allowed"
+              <Select
+                aria-label="Quotation"
+                className="w-full"
+                placeholder={quotations.isLoading ? 'Loading quotations…' : 'Choose an insurance-approved quotation'}
+                options={options}
+                value={quotationIdFromUrl}
+                onChange={(e) => router.replace(`${ROUTES.policy.new}?quotationId=${e.target.value}`)}
               />
+              {quotations.isError && (
+                <p role="alert" className="text-[12px] text-[#8c1f1f] mt-1">
+                  {apiErrorMessage(quotations.error, 'Could not load quotations.')}
+                </p>
+              )}
+              {quotations.isSuccess && options.length === 0 && (
+                <p className="text-[12px] text-[#7a8fa3] mt-1">
+                  No quotation is ready. A quotation appears here after it is marked Insurance Approved.
+                </p>
+              )}
               <input type="hidden" {...register('quotationId')} />
             </FormField>
+
+            {placement.data && (
+              <div className="col-span-2 rounded-lg border border-[#dbe4ec] p-3 text-[12px] text-[#18273a]">
+                <p className="font-semibold mb-1">Leader and members, total share {placement.data.totalShare}%</p>
+                {placement.data.participants.map((p) => (
+                  <div key={p.insuranceCompanyId} className="flex justify-between gap-3 py-0.5">
+                    <span>{p.insuranceCompanyName} ({p.role})</span>
+                    <span>{p.sharePercentage}%</span>
+                  </div>
+                ))}
+                {Number(placement.data.totalShare) !== 100 && (
+                  <p className="mt-1 text-[#7a3800]">The total is not 100% yet. Placement cannot be completed until it is.</p>
+                )}
+                <Link href={ROUTES.quotations.detail(quotationIdFromUrl)} className="inline-block mt-1 underline text-[#123d6b]">
+                  Change on the quotation page
+                </Link>
+              </div>
+            )}
 
             <FormField label="Policy Number" required error={errors.policyNumber?.message}>
               <Input placeholder="e.g. HM/2026/000123" error={!!errors.policyNumber} {...register('policyNumber')} />

@@ -74,7 +74,7 @@ export function InvoiceDetailHeader({
             icon={<Download size={12} />}
             onClick={onDownload}
           >
-            Download PDF
+            Print / Save PDF
           </Button>
         </div>
       </div>

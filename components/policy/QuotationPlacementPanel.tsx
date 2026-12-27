@@ -57,6 +57,11 @@ export function QuotationPlacementPanel({ quotationId, status }: { quotationId: 
         canEdit={canPlace}
         onSaved={() => queryClient.invalidateQueries({ queryKey: key })}
       />
+      {editable && canPlace && (
+        <Link href={`${ROUTES.policy.new}?quotationId=${quotationId}`} className="self-start text-[13px] font-semibold underline text-[#123d6b]">
+          Issue policy for this quotation
+        </Link>
+      )}
       <p className="text-[11px] text-[#7a8fa3]">
         {editable
           ? 'Set the leader, members and shares first, then wait for the official policy to be issued.'

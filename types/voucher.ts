@@ -38,6 +38,7 @@ export interface VoucherOutgoingInstallmentRef {
 export interface VoucherDocument {
   id:                 string
   voucherNumber:      string
+  documents?:         { id: string; fileName: string; url: string }[]
   type:               VoucherType
   status:             VoucherStatus
   voucherDate:        string

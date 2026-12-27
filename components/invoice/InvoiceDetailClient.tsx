@@ -7,6 +7,7 @@ import { InvoiceDetailSidebar }   from './InvoiceDetailSidebar'
 import { InvoiceActivityTimeline } from './InvoiceActivityTimeline'
 import { InvoicePaymentsPanel }   from './InvoicePaymentsPanel'
 import { InvoiceInstallmentsPanel } from './InvoiceInstallmentsPanel'
+import { InvoicePrintSheet }      from './InvoicePrintSheet'
 import { InvoiceShipmentsPanel }  from './InvoiceShipmentsPanel'
 import {
   InvoiceInfoPanel,
@@ -59,11 +60,13 @@ export function InvoiceDetailClient({ id }: InvoiceDetailClientProps) {
   return (
     <div className="flex flex-col min-h-full">
 
+      <InvoicePrintSheet invoice={invoice} items={invoice.items ?? []} />
+
       {/* Sticky header */}
       <InvoiceDetailHeader
         invoice={invoice}
         canEdit={canEdit}
-        onDownload={()  => { /* no backend endpoint for PDF — intentionally non-functional */ }}
+        onDownload={()  => window.print()}
       />
 
       {/* Body */}
@@ -86,7 +89,7 @@ export function InvoiceDetailClient({ id }: InvoiceDetailClientProps) {
           invoice={invoice}
           canEdit={canEdit}
           onEdit={()     => router.push(`/dashboard/invoice/${invoice.id}/edit`)}
-          onDownload={()  => { /* no backend endpoint for PDF — intentionally non-functional */ }}
+          onDownload={()  => window.print()}
         />
       </div>
     </div>

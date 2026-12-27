@@ -7,12 +7,14 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Save, X, ClipboardList, AlertTriangle } from 'lucide-react'
 import { createRfiSchema, type CreateRfiFormData } from '@/lib/validations/rfi'
-import { createRfi } from '@/lib/api/rfi'
-import { fetchPolicyDetail } from '@/lib/api/policy'
+import { createRfi, fetchRfiList } from '@/lib/api/rfi'
+import { fetchPolicyDetail, fetchPolicyList } from '@/lib/api/policy'
+import { apiErrorMessage } from '@/lib/api/errorMessage'
+import Link from 'next/link'
 import { Button } from '@/components/ui/Button'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { FormField, FormSection } from '@/components/form/FormField'
-import { Input, Textarea } from '@/components/ui/Input'
+import { Select, Textarea } from '@/components/ui/Input'
 import { useToast } from '@/context/ToastContext'
 import { ROUTES } from '@/config/routes'
 
@@ -30,6 +32,21 @@ export function RfiCreateClient() {
     enabled:  !!policyIdFromUrl,
   })
 
+  // Policies ready for an RFI: placement completed and no RFI yet (the backend allows one per policy).
+  const policies = useQuery({
+    queryKey: ['policy-list', 'ready-for-rfi'],
+    queryFn:  () => fetchPolicyList({ status: 'PLACEMENT_COMPLETED', pageSize: 200 }),
+  })
+  const rfis = useQuery({ queryKey: ['rfi-list', 'all'], queryFn: () => fetchRfiList({ limit: 200 }) })
+  const used = new Map((rfis.data?.data ?? []).map((r) => [r.policyId, r.id]))
+  const options = (policies.data?.data ?? [])
+    .filter((p) => !used.has(p.id))
+    .map((p) => ({ value: p.id, label: [p.policyNumber, p.clientName].filter(Boolean).join(', ') }))
+  if (policyIdFromUrl && !options.some((o) => o.value === policyIdFromUrl)) {
+    options.push({ value: policyIdFromUrl, label: policy?.policyNumber ?? policyIdFromUrl })
+  }
+  const existingRfiId = used.get(policyIdFromUrl)
+
   const form = useForm<CreateRfiFormData>({
     resolver: zodResolver(createRfiSchema),
     defaultValues: { notes: '' },
@@ -44,8 +61,8 @@ export function RfiCreateClient() {
       success('RFI Created', 'The request has been created as a draft. Upload required documents before submitting.')
       router.push(ROUTES.rfi.detail(id))
     },
-    onError: () => {
-      toastError('Save failed', 'Could not create the RFI. Ensure the policy is Placement Completed and has no other active RFI.')
+    onError: (err) => {
+      toastError('Save failed', apiErrorMessage(err, 'Could not create the RFI.'))
     },
   })
 
@@ -92,12 +109,25 @@ export function RfiCreateClient() {
         <form onSubmit={handleSubmit(onSubmit)} noValidate>
           <FormSection title="Request Details" columns={2}>
             <FormField label="Policy" required className="col-span-2">
-              <Input
-                value={policy?.policyNumber ?? policyIdFromUrl ?? ''}
-                readOnly
-                disabled
-                className="bg-[#f7f9fb] cursor-not-allowed"
+              <Select
+                aria-label="Policy"
+                className="w-full"
+                placeholder={policies.isLoading ? 'Loading policies…' : 'Choose a policy with completed placement'}
+                options={options}
+                value={policyIdFromUrl}
+                onChange={(e) => router.replace(`${ROUTES.rfi.new}?policyId=${e.target.value}`)}
               />
+              {policies.isError && (
+                <p role="alert" className="text-[12px] text-[#8c1f1f] mt-1">{apiErrorMessage(policies.error, 'Could not load policies.')}</p>
+              )}
+              {!policies.isLoading && !policies.isError && options.length === 0 && (
+                <p className="text-[12px] text-[#7a8fa3] mt-1">No policy is ready. Complete a policy placement first.</p>
+              )}
+              {existingRfiId && (
+                <p className="text-[12px] text-[#7a3800] mt-1">
+                  This policy already has an RFI. <Link href={ROUTES.rfi.detail(existingRfiId)} className="underline">Open it</Link>
+                </p>
+              )}
             </FormField>
 
             <FormField label="Notes" className="col-span-2" error={errors.notes?.message}>
@@ -123,7 +153,7 @@ export function RfiCreateClient() {
         <Button
           variant="primary" size="sm" icon={<Save size={13} />}
           loading={createMutation.isPending}
-          disabled={policyNotReady || !policyIdFromUrl}
+          disabled={policyNotReady || !policyIdFromUrl || !!existingRfiId}
           onClick={handleSubmit(onSubmit)}
         >
           Create RFI

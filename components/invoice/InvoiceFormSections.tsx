@@ -6,6 +6,8 @@
 import type { UseFormReturn } from 'react-hook-form'
 import type { CreateInvoiceFormData } from '@/lib/validations/invoice'
 import { FormField } from '@/components/form/FormField'
+import { apiErrorMessage } from '@/lib/api/errorMessage'
+import { useInvoiceBanks } from './useInvoiceBanks'
 
 interface Props {
   form: UseFormReturn<CreateInvoiceFormData>
@@ -14,6 +16,10 @@ interface Props {
 export function InvoiceFormSections({ form }: Props) {
   const { register, setValue, watch, formState: { errors } } = form
   const items = watch('items') ?? []
+  const banks = useInvoiceBanks()
+  const bankId = watch('bankId') ?? ''
+  const currency = watch('currency')
+  const bankOptions = (banks.data ?? []).filter((b) => b.currency === currency || b.id === bankId)
 
   const addItem = () => {
     setValue('items', [...items, { description: '' }])
@@ -211,11 +217,22 @@ export function InvoiceFormSections({ form }: Props) {
       <section>
         <h3 className="text-sm font-semibold text-gray-900 mb-4">Payment & Bank</h3>
         <div className="grid grid-cols-2 gap-4">
-          <FormField label="Bank ID" error={errors.bankId?.message}>
-            <input
-              {...register('bankId')}
+          <FormField label="Bank Account" error={errors.bankId?.message}>
+            <select
+              aria-label="Bank Account"
+              value={bankId}
+              onChange={(e) => setValue('bankId', e.target.value || null)}
               className="w-full px-3 py-2 border rounded-lg text-sm"
-            />
+            >
+              <option value="">{banks.isLoading ? 'Loading banks…' : 'No bank selected'}</option>
+              {bankOptions.map((b) => (
+                <option key={b.id} value={b.id}>{[b.bankName, b.accountNumber, b.currency].filter(Boolean).join(' · ')}</option>
+              ))}
+            </select>
+            {banks.isError && <p role="alert" className="text-xs text-red-600 mt-1">{apiErrorMessage(banks.error, 'Could not load banks.')}</p>}
+            {banks.isSuccess && bankOptions.length === 0 && (
+              <p className="text-xs text-gray-500 mt-1">No {currency} bank account yet.</p>
+            )}
           </FormField>
           <FormField label="Payment Detail" error={errors.paymentDetail?.message}>
             <input

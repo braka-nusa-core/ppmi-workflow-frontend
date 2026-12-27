@@ -38,7 +38,7 @@ export function PaymentVoucherPaper({ model }: { model: PaymentVoucherPaperModel
       <div data-preview-section="voucher">
         <Row label="Voucher No" value={model.voucherNo} />
         <Row label="Date" value={model.date} />
-        <Row label="Name Bank Of Account" value={model.bankOfAccount} />
+        {model.bankOfAccount && <Row label="Name Bank Of Account" value={model.bankOfAccount} />}
         <Row label="Amount" value={model.amount} />
         <Row label="Description" value={model.description} />
       </div>

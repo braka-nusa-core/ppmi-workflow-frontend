@@ -11,7 +11,9 @@ import { Button } from '@/components/ui/Button'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { fetchInvoiceDraft, createInvoice, previewInvoice } from '@/lib/api/invoice'
 import { fetchRfiDetail } from '@/lib/api/rfi'
+import { InvoiceRfiPicker } from './InvoiceRfiPicker'
 import type { InvoicePreview } from '@/types/invoice'
+import { cleanInvoiceValues, toDateInput } from '@/lib/invoiceForm'
 import { InvoiceFormSections } from './InvoiceFormSections'
 import { InvoicePreviewPanel } from './InvoicePreviewPanel'
 
@@ -26,18 +28,21 @@ export function InvoiceCreateClient() {
   const [apiError, setApiError] = useState<string | null>(null)
   const [preview, setPreview] = useState<InvoicePreview | null>(null)
 
+  const [previewError, setPreviewError] = useState(false)
+
   const form = useForm<CreateInvoiceFormData>({
-    resolver: zodResolver(createInvoiceSchema),
+    resolver: (values, context, options) => zodResolver(createInvoiceSchema)(cleanInvoiceValues(values), context, options),
     defaultValues: {
       currency: 'IDR',
       paymentTermDays: 14,
       items: [],
-      issueDate: new Date(),
+      issueDate: toDateInput(new Date()),
     },
   })
 
   const { handleSubmit, formState: { errors }, setValue, watch } = form
   const formValues = watch()
+  const previewKey = JSON.stringify(formValues)
 
   // Fetch RFI detail
   const { data: rfi } = useQuery({
@@ -57,8 +62,8 @@ export function InvoiceCreateClient() {
   useEffect(() => {
     if (!draft) return
     setValue('invoiceNumber', draft.invoiceNumber)
-    setValue('issueDate', new Date(draft.issueDate))
-    setValue('dueDate', new Date(draft.dueDate))
+    setValue('issueDate', toDateInput(draft.issueDate))
+    setValue('dueDate', toDateInput(draft.dueDate))
     setValue('paymentTermDays', draft.paymentTermDays ?? 14)
     setValue('currency', draft.currency)
     setValue('insuranceTypeLabel', draft.insuranceTypeLabel ?? '')
@@ -87,17 +92,20 @@ export function InvoiceCreateClient() {
     const timer = setTimeout(async () => {
       if (!formValues.items?.length || !formValues.billToName || !formValues.currency) return
       try {
-        const result = await previewInvoice({
+        const result = await previewInvoice(cleanInvoiceValues({
           ...formValues,
-          issueDate: formValues.issueDate ?? new Date(),
-        })
+          issueDate: formValues.issueDate || new Date(),
+        }))
         setPreview(result)
+        setPreviewError(false)
       } catch {
-        // Silently fail preview (validation errors expected during typing)
+        setPreviewError(true)
       }
     }, 500)
     return () => clearTimeout(timer)
-  }, [formValues])
+    // Keyed on the values, not the object identity, so an unchanged form does not call the preview again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewKey])
 
   const createMutation = useMutation({
     // vesselId/vesselName come from the draft (backend copies the printed name from the vessel master when vesselId is set).
@@ -105,11 +113,11 @@ export function InvoiceCreateClient() {
       ...data,
       ...(draft?.vesselId ? { vesselId: draft.vesselId } : { vesselId: null, vesselName: draft?.vesselName ?? undefined }),
     }),
-    onSuccess: () => {
+    onSuccess: (invoice) => {
       qc.invalidateQueries({ queryKey: ['invoice-list'] })
       qc.invalidateQueries({ queryKey: ['rfi-detail', requestInvoiceId] })
       qc.invalidateQueries({ queryKey: ['invoice-draft', requestInvoiceId] })
-      router.push('/dashboard/invoice')
+      router.push(`/dashboard/invoice/${invoice.id}`)
     },
     onError: (err: Error) => setApiError(err.message),
   })
@@ -123,9 +131,7 @@ export function InvoiceCreateClient() {
     return (
       <div className="page-container">
         <PageHeader title="New Invoice" breadcrumbs={[{ label: 'Invoice', href: '/dashboard/invoice' }, { label: 'New' }]} />
-        <div className="mt-6 p-4 rounded-lg bg-yellow-50 border border-yellow-200">
-          <p className="text-sm text-yellow-800">Missing requestInvoiceId parameter. Navigate from RFI detail page.</p>
-        </div>
+        <InvoiceRfiPicker />
       </div>
     )
   }
@@ -174,7 +180,7 @@ export function InvoiceCreateClient() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+          <form onSubmit={handleSubmit(onSubmit, () => setApiError('Some fields are missing or invalid. Check the highlighted fields and the items.'))} className="space-y-6">
             <InvoiceFormSections form={form} />
 
             {/* Footer */}
@@ -196,6 +202,9 @@ export function InvoiceCreateClient() {
 
         {/* RIGHT: Live Preview - stacks below on mobile/tablet */}
         <div className="w-full lg:w-[480px] lg:border-l bg-gray-50 overflow-y-auto">
+          {previewError && (
+            <p role="status" className="px-6 pt-4 text-xs text-amber-700">Totals are not up to date. Complete the item descriptions and check the amounts.</p>
+          )}
           <InvoicePreviewPanel
             formValues={formValues}
             preview={preview}

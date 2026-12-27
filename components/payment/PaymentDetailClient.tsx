@@ -55,15 +55,15 @@ export function PaymentDetailClient({ id }: Props) {
     onError: (e) => toastError('Upload Failed', apiErrorMessage(e, 'Could not upload proof.')),
   })
 
-  // Refund and delete are REQUESTS: nothing changes until the head of Finance approves (payment:approve).
+  // Refund and delete are REQUESTS: nothing changes until Direktur approves (payment:approve).
   const refundMutation = useMutation({
     mutationFn: (reason: string) => requestPaymentRefund(id, reason),
-    onSuccess: () => { refreshAll(); closeDialog(); success('Refund Requested', 'Waiting for Head of Finance approval.') },
+    onSuccess: () => { refreshAll(); closeDialog(); success('Refund Requested', 'Waiting for Direktur approval.') },
     onError: (e) => setDialogError(apiErrorMessage(e, 'Could not request the refund.')),
   })
   const deleteMutation = useMutation({
     mutationFn: (reason: string) => requestPaymentDelete(id, reason),
-    onSuccess: () => { refreshAll(); closeDialog(); success('Deletion Requested', 'Waiting for Head of Finance approval.') },
+    onSuccess: () => { refreshAll(); closeDialog(); success('Deletion Requested', 'Waiting for Direktur approval.') },
     onError: (e) => setDialogError(apiErrorMessage(e, 'Could not request the deletion.')),
   })
   const verifyMutation = useMutation({
@@ -151,7 +151,7 @@ export function PaymentDetailClient({ id }: Props) {
                 <Clock size={14} className="text-[#7a5000] mt-0.5 flex-shrink-0" />
                 <div className="text-[12px] text-[#7a5000]">
                   <p className="font-semibold">
-                    {payment.pendingApproval.action === 'INCOMING_REFUND' ? 'Refund' : 'Deletion'} awaiting Head of Finance approval
+                    {payment.pendingApproval.action === 'INCOMING_REFUND' ? 'Refund' : 'Deletion'} awaiting Direktur approval
                   </p>
                   <p>Reason: {payment.pendingApproval.reason}{payment.pendingApproval.requestedByName ? ` — requested by ${payment.pendingApproval.requestedByName}` : ''}</p>
                   <p>The payment stays as it is until the request is decided.</p>
@@ -175,6 +175,11 @@ export function PaymentDetailClient({ id }: Props) {
                     onClick={() => verifyMutation.mutate({ status: 'VERIFIED' })}>Verify</Button>
                   <Button variant="secondary" size="sm" icon={<ShieldX size={13} />} onClick={() => setDialog('reject')}>Reject</Button>
                 </div>
+              )}
+              {payment.verificationStatus === 'PENDING' && !perms.canApprove && (
+                <p className="text-[12px] text-[#7a5000] mt-2">
+                  Waiting for Direktur. Verify and Reject buttons appear only for their account.
+                </p>
               )}
               {payment.verificationStatus === 'VERIFIED' && (
                 <p className="text-[11px] text-[#7a8fa3] mt-2">A verified payment is locked: amount, date, bank and receipt number can no longer be edited.</p>
@@ -206,7 +211,7 @@ export function PaymentDetailClient({ id }: Props) {
                 )}
                 {!perms.canUpdate && <p className="text-[12px] text-[#7a8fa3]">You do not have permission to change this payment.</p>}
               </div>
-              {perms.canUpdate && <p className="text-[11px] text-[#7a8fa3] mt-2">Refund and deletion need a written reason and the approval of the Head of Finance.</p>}
+              {perms.canUpdate && <p className="text-[11px] text-[#7a8fa3] mt-2">Refund and deletion need a written reason and the approval of Direktur.</p>}
             </div>
           </section>
 
@@ -254,13 +259,13 @@ export function PaymentDetailClient({ id }: Props) {
 
       <ReasonDialog
         open={dialog === 'refund'} onClose={closeDialog} title="Request Refund" submitLabel="Submit request"
-        description="The payment is NOT refunded yet — the Head of Finance must approve this request."
+        description="The payment is NOT refunded yet — Direktur must approve this request."
         loading={refundMutation.isPending} error={dialog === 'refund' ? dialogError : null}
         onSubmit={(r) => refundMutation.mutate(r)}
       />
       <ReasonDialog
         open={dialog === 'delete'} onClose={closeDialog} title="Request Deletion" submitLabel="Submit request" variant="danger"
-        description="The payment is NOT deleted yet — the Head of Finance must approve this request."
+        description="The payment is NOT deleted yet — Direktur must approve this request."
         loading={deleteMutation.isPending} error={dialog === 'delete' ? dialogError : null}
         onSubmit={(r) => deleteMutation.mutate(r)}
       />

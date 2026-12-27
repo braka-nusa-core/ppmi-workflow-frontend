@@ -73,7 +73,7 @@ export function PaymentApprovalsClient() {
     <>
       <PageHeader
         title="Payment Approvals"
-        description="Refund and deletion requests waiting for the Head of Finance"
+        description="Refund and deletion requests waiting for Direktur"
         breadcrumbs={[{ label: 'Payment Approvals' }]}
       />
 
