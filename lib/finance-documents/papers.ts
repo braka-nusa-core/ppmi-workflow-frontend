@@ -17,6 +17,17 @@ export function exactAmount(value: string | number | null | undefined, currency:
   return `${currency ? `${currency} ` : ''}${grouped}.${frac.padEnd(2, '0').slice(0, 2)}`
 }
 
+/** Amount as written on the PPMI templates: "Rp. 688.555,-" / "$ 3.515". String based, no rounding. */
+export function templateAmount(value: string | number | null | undefined, currency: Currency, dash = false): string {
+  const exact = exactAmount(value, null)
+  if (exact === DASH) return DASH
+  const [int, frac] = exact.split('.')
+  const n = `${int.replace(/,/g, '.')}${frac === '00' ? '' : `,${frac}`}`
+  if (currency === 'IDR') return `Rp. ${n}${dash && frac === '00' ? ',-' : ''}`
+  if (currency === 'USD') return `$ ${n}`
+  return currency ? `${currency} ${n}` : n
+}
+
 // ── Payment Voucher (PPMI) ────────────────────────────────────────
 export interface PaymentVoucherInput {
   voucherNumber?: string | null
@@ -44,11 +55,11 @@ export function buildPaymentVoucherPaper(i: PaymentVoucherInput): PaymentVoucher
     voucherNo: text(i.voucherNumber),
     date: longDate(i.voucherDate),
     bankOfAccount: bank || DASH,
-    amount: exactAmount(i.amount, i.currency),
+    amount: templateAmount(i.amount, i.currency, true),
     description: text(i.description),
     signatories: [
-      { role: 'Signed by', name: text(i.signedByName) },
-      { role: 'Acknowledged by', name: text(i.acknowledgedByName) },
+      { role: 'Sign For and on be Approved By half for :', name: text(i.signedByName) },
+      { role: 'Approver By :', name: text(i.acknowledgedByName) },
     ],
   }
 }
@@ -73,6 +84,8 @@ export interface PaymentReceiptInput {
 
 export interface PaymentReceiptPaperModel {
   title: string
+  subtitle: string
+  meta: { label: string; value: string }[]
   rows: { label: string; value: string }[]
   /** Printed empty on purpose (the signer is not agreed yet). */
   signatures: { role: string }[]
@@ -80,23 +93,24 @@ export interface PaymentReceiptPaperModel {
 
 export function buildPaymentReceiptPaper(i: PaymentReceiptInput): PaymentReceiptPaperModel {
   const period = i.periodStart && i.periodEnd ? `${longDate(i.periodStart)} – ${longDate(i.periodEnd)}` : DASH
-  const amount = exactAmount(i.amount, i.currency)
+  const amount = templateAmount(i.amount, i.currency)
   const premium = amount === DASH ? DASH : `${amount}${i.installmentNo ? ` /installment ${i.installmentNo}` : ''}`
   return {
-    title: 'Payment Receipt',
-    rows: [
+    title: 'PAYMENT RECEIPT',
+    subtitle: 'THE INSURED',
+    meta: [
       { label: 'Voucher No', value: text(i.voucherNumber) },
       { label: 'Date Of Inception', value: longDate(i.dateOfInception) },
       { label: 'Type Of Insurance', value: text(i.typeOfInsurance) },
+    ],
+    rows: [
       { label: 'The Insured', value: text(i.theInsured) },
       { label: 'Invoice No', value: text(i.invoiceNumber) },
       { label: 'Name of Vessel', value: text(i.vesselName) },
       { label: 'Period of Date', value: period },
-      { label: 'Currency', value: text(i.currency ?? undefined) },
-      { label: 'Amount', value: amount },
-      { label: 'Premium Payment', value: premium },
+      { label: 'Currency/Amount/Premium Payment', value: premium },
       { label: 'Date of Payment', value: longDate(i.paymentDate) },
     ],
-    signatures: [{ role: 'Signed for' }, { role: 'Approved By' }],
+    signatures: [{ role: 'Signed for and on Behalf of:' }, { role: 'Approved By:' }],
   }
 }

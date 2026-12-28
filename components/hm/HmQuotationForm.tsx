@@ -23,6 +23,7 @@ import {
   type UpdateHmQuotationFormData,
 } from '@/lib/validations/hm'
 import { ROUTES } from '@/config/routes'
+import { VOYAGE_TYPE_LABELS } from '@/lib/quotation-templates/shared/pniSettings'
 import { HmInstallmentsSection } from './sections/HmInstallmentsSection'
 import type { HmQuotationDetail, CreateHmQuotationPayload, UpdateHmQuotationPayload } from '@/types/hm'
 import type { Quotation, CreateQuotationPayload, UpdateQuotationPayload } from '@/types/quotation'
@@ -50,6 +51,7 @@ function toBaseQuotationFields(data: CreateHmQuotationFormData | UpdateHmQuotati
     insuranceLabelValue: data.insuranceLabelValue || undefined,
     confirmedAcceptedBy: data.confirmedAcceptedBy || undefined,
     templateVersion:     data.templateVersion || undefined,
+    voyageType:          data.voyageType || undefined,
   }
 }
 
@@ -239,6 +241,12 @@ function CreateHmQuotationForm() {
       </FormSection>
 
       <FormSection title="Header" columns={2}>
+        <FormField label="Voyage Type">
+          <select className="form-input w-full" aria-label="Voyage Type" {...register('voyageType')}>
+            <option value="">Not set</option>
+            {Object.entries(VOYAGE_TYPE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </FormField>
         <FormField label="To (Recipient)"><Input {...register('recipient')} /></FormField>
         <FormField label="Attn"><Input {...register('attentionTo')} /></FormField>
         <FormField label="Quotation Date"><Input type="date" {...register('quotationDate')} /></FormField>
@@ -329,6 +337,7 @@ function EditHmQuotationForm({ quotation, hm }: { quotation: Quotation; hm: HmQu
       insuranceLabelValue: quotation.insuranceLabelValue ?? '',
       confirmedAcceptedBy: quotation.confirmedAcceptedBy ?? '',
       templateVersion:     quotation.templateVersion ?? '',
+      voyageType:          quotation.voyageType ?? '',
       vesselType:            hm.vesselType ?? '',
       tradingWarranty:       hm.tradingWarranty ?? '',
       premiumPaymentEnabled: hm.premiumPaymentEnabled,
@@ -351,7 +360,12 @@ function EditHmQuotationForm({ quotation, hm }: { quotation: Quotation; hm: HmQu
 
   const onSubmit = handleSubmit((data) => {
     updateQuotation.mutate(
-      { ...toBaseQuotationFields(data), clientId: data.clientId } as UpdateQuotationPayload,
+      {
+        ...toBaseQuotationFields(data),
+        clientId: data.clientId,
+        // Only a saved value can be cleared; an untouched empty field is omitted.
+        ...(!data.voyageType && quotation.voyageType ? { voyageType: null } : {}),
+      } as UpdateQuotationPayload,
       {
         onSuccess: () => {
           updateHm.mutate(toHmFields(data) as UpdateHmQuotationPayload, {
@@ -381,6 +395,12 @@ function EditHmQuotationForm({ quotation, hm }: { quotation: Quotation; hm: HmQu
       </FormSection>
 
       <FormSection title="Header" columns={2}>
+        <FormField label="Voyage Type">
+          <select className="form-input w-full" aria-label="Voyage Type" {...register('voyageType')}>
+            <option value="">Not set</option>
+            {Object.entries(VOYAGE_TYPE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </FormField>
         <FormField label="To (Recipient)"><Input {...register('recipient')} /></FormField>
         <FormField label="Attn"><Input {...register('attentionTo')} /></FormField>
         <FormField label="Quotation Date"><Input type="date" {...register('quotationDate')} /></FormField>

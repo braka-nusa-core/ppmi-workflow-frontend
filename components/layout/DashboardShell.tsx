@@ -10,12 +10,21 @@ import { Suspense, useCallback, useEffect, useState, type ReactNode } from 'reac
 import { Sidebar } from '@/components/layout/Sidebar'
 import { Topbar } from '@/components/layout/Topbar'
 import { GlobalLoadingBar } from '@/components/layout/GlobalLoadingBar'
+import { useAuth } from '@/context/AuthContext'
+import { useRouter } from 'next/navigation'
 
 const STORAGE_KEY = 'ppmi.sidebar.collapsed'
 const AUTO_COLLAPSE_BELOW = 1100 // px — only when the user has never chosen
 
 export function DashboardShell({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false)
+  const { isLoading, isLoggedIn } = useAuth()
+  const router = useRouter()
+
+  // No token, or a token the server rejected: go to login. The backend still authorizes every request.
+  useEffect(() => {
+    if (!isLoading && !isLoggedIn) router.replace('/auth/login')
+  }, [isLoading, isLoggedIn, router])
 
   // Resolve after mount so server and first client render match.
   useEffect(() => {
@@ -37,6 +46,11 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       return next
     })
   }, [])
+
+  // Render no dashboard content until the session is confirmed.
+  if (isLoading || !isLoggedIn) {
+    return <p role="status" className="p-6 text-sm text-[#7a8fa3]">Checking session…</p>
+  }
 
   return (
     <div className="app-shell" data-sidebar={collapsed ? 'collapsed' : 'expanded'}>

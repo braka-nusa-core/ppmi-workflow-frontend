@@ -132,6 +132,7 @@ const hmQuotationBaseFieldsSchema = z.object({
   insuranceLabelValue: z.string().optional(),
   confirmedAcceptedBy: z.string().optional(),
   templateVersion:     z.string().optional(),
+  voyageType:          z.enum(['', 'UNDER_VOYAGE', 'SINGLE_VOYAGE']).optional(),
 })
 
 export const createHmQuotationFormSchema = z

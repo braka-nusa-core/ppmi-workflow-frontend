@@ -22,7 +22,7 @@ export function InvoiceDetailHeader({
 
   // Invoice created as UNPAID, no DRAFT status in backend
   // Edit is blocked when payments exist (backend enforces)
-  const showEdit    = canEdit && !invoice.paymentSummary?.paidAmount
+  const showEdit    = canEdit && !(Number(invoice.paymentSummary?.paidAmount) > 0)
 
   return (
     <div

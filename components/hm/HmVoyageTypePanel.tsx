@@ -1,8 +1,8 @@
 'use client'
 
 // Voyage category of an H&M quotation (brief 18 Nov 2026 §2: Under Voyage / Single Voyage). The backend stores it on the
-// quotation row and accepts it on PATCH /quotations/:id (DRAFT / REVISION only — enforced server-side). The H&M create DTO has no
-// such field, so it is set here after the quotation exists. No business flow is attached to the value (not defined yet).
+// quotation row and accepts it on PATCH /quotations/:id (DRAFT / REVISION only — enforced server-side). The H&M create/edit forms send it
+// too; this panel changes it from the detail page. No business flow is attached to the value (not defined yet).
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { updateQuotation } from '@/lib/api/quotations'
 import { quotationKeys } from '@/hooks/useQuotations'

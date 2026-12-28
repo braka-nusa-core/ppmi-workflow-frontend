@@ -1,5 +1,7 @@
 'use client'
 
+import Link from 'next/link'
+import { apiErrorMessage } from '@/lib/api/errorMessage'
 import { useEffect, useMemo }         from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useForm, useWatch }         from 'react-hook-form'
@@ -48,7 +50,7 @@ export function PaymentCreateClient() {
     resolver: zodResolver(createPaymentSchema),
     defaultValues: {
       invoiceId:       invoiceIdParam,
-      paidDate:        new Date().toISOString().slice(0, 10),
+      paidDate:        new Date().toLocaleDateString('en-CA') /* local date, not UTC */,
       paidAmount:      0,
       paymentMethod:   'BANK_TRANSFER',
       bankId:          '',
@@ -84,10 +86,9 @@ export function PaymentCreateClient() {
   useEffect(() => {
     if (!invoice) return
     setValue('invoiceId', invoice.id)
-    if (invoice.totalAmount) {
-      const amount = parseFloat(invoice.totalAmount)
-      if (!isNaN(amount)) setValue('paidAmount', amount)
-    }
+    // Suggest what is still owed: the backend refuses more than the remaining balance.
+    const amount = Number(invoice.paymentSummary?.remaining ?? invoice.totalAmount)
+    if (Number.isFinite(amount) && amount > 0) setValue('paidAmount', amount)
   }, [invoice, setValue])
 
   // ── Create mutation ───────────────────────────────────────────
@@ -107,19 +108,33 @@ export function PaymentCreateClient() {
       }),
     onSuccess: (payment) => {
       queryClient.invalidateQueries({ queryKey: ['payment-list'] })
+      queryClient.invalidateQueries({ queryKey: ['invoice-list'] })
       if (invoiceIdParam) {
         queryClient.invalidateQueries({ queryKey: ['invoice-detail', invoiceIdParam] })
       }
       success('Payment Recorded', `${payment.docNumber} has been created successfully.`)
       router.push(`/dashboard/payment/${payment.id}`)
     },
-    onError: () => {
-      toastError('Save failed', 'Could not record the payment. Please check your inputs and try again.')
+    onError: (e) => {
+      toastError('Save failed', apiErrorMessage(e, 'Could not record the payment. Please check your inputs and try again.'))
     },
   })
 
   const onSubmit = (data: CreatePaymentFormData) => {
+    if (createMutation.isPending) return
     createMutation.mutate(data)
+  }
+
+  // A payment always belongs to an invoice; without one, or once it is settled, there is nothing to record.
+  if (!invoiceIdParam || invoice?.status === 'PAID') {
+    return (
+      <div className="page-container">
+        <p className="text-sm text-[#4a5a6a]">
+          {invoice ? `Invoice ${invoice.invoiceNumber} is already fully paid.` : 'Choose an invoice to record a payment for.'}{' '}
+          <Link href="/dashboard/payment" className="underline text-[#123d6b]">Invoices waiting for payment</Link>
+        </p>
+      </div>
+    )
   }
 
   return (
@@ -153,7 +168,7 @@ export function PaymentCreateClient() {
             <div>
               <p className="text-[12px] font-semibold text-[#123d6b]">Linked to {invoice.docNumber}</p>
               <p className="text-[11px] text-[#2d6495] mt-0.5">
-                Amount has been pre-filled from the invoice total. Adjust for a partial payment before submitting.
+                Amount has been pre-filled with the remaining balance. Adjust for a partial payment before submitting.
               </p>
             </div>
           </div>
@@ -179,6 +194,7 @@ export function PaymentCreateClient() {
             <FormField label="Amount Paid" required error={errors.paidAmount?.message}>
               <Input
                 type="number"
+                step="0.01"
                 min={0}
                 error={!!errors.paidAmount}
                 {...register('paidAmount', { valueAsNumber: true })}

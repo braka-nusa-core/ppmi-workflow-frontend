@@ -1,6 +1,4 @@
-// FILE: components/layout/GlobalLoadingBar.tsx
-// Global top progress bar for route navigation and async operations.
-// Thin blue bar at viewport top, auto-hides when complete.
+// Top progress bar: shows from the moment a link or clickable row is clicked, and while any request is running.
 
 'use client'
 
@@ -8,66 +6,63 @@ import { useEffect, useState } from 'react'
 import { usePathname, useSearchParams } from 'next/navigation'
 import { useIsFetching, useIsMutating } from '@tanstack/react-query'
 
+/** True for a plain left click that will move to another page of this app. */
+function startsNavigation(e: MouseEvent): boolean {
+  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return false
+  const el = e.target as Element
+  const link = el.closest('a[href]') as HTMLAnchorElement | null
+  if (link) {
+    if (link.target === '_blank' || link.hasAttribute('download')) return false
+    const url = new URL(link.href, window.location.href)
+    return url.origin === window.location.origin && url.pathname + url.search !== window.location.pathname + window.location.search
+  }
+  // Rows and buttons that call router.push
+  if (el.closest('[data-nav]')) return true
+  return !el.closest('button, input, select, label') && !!el.closest('tr[class*="cursor-pointer"]')
+}
+
 export function GlobalLoadingBar() {
   const pathname = usePathname()
   const searchParams = useSearchParams()
-  const [loading, setLoading] = useState(false)
+  const [navigating, setNavigating] = useState(false)
   const [progress, setProgress] = useState(0)
+  const fetching = useIsFetching()
+  const mutating = useIsMutating()
+  const active = navigating || fetching + mutating > 0
 
-  // Track route changes
   useEffect(() => {
-    setLoading(true)
-    setProgress(20)
-    const timer = setTimeout(() => {
-      setProgress(80)
-    }, 100)
-    return () => clearTimeout(timer)
-  }, [pathname, searchParams])
+    const onClick = (e: MouseEvent) => { if (startsNavigation(e)) setNavigating(true) }
+    document.addEventListener('click', onClick, true)
+    return () => document.removeEventListener('click', onClick, true)
+  }, [])
 
-  // Complete on mount (route finished)
+  useEffect(() => { setNavigating(false) }, [pathname, searchParams])
+
+  // Safety net: a click that did not end in a route change must not leave the bar running.
   useEffect(() => {
-    if (loading) {
-      setProgress(100)
-      const timer = setTimeout(() => {
-        setLoading(false)
-        setProgress(0)
-      }, 300)
-      return () => clearTimeout(timer)
+    if (!navigating) return
+    const t = setTimeout(() => setNavigating(false), 15000)
+    return () => clearTimeout(t)
+  }, [navigating])
+
+  useEffect(() => {
+    if (active) {
+      setProgress((p) => (p === 0 || p === 100 ? 15 : p))
+      const t = setInterval(() => setProgress((p) => p + (92 - p) * 0.12), 250)
+      return () => clearInterval(t)
     }
-  }, [pathname, searchParams])
+    setProgress((p) => (p === 0 ? 0 : 100))
+    const t = setTimeout(() => setProgress(0), 350)
+    return () => clearTimeout(t)
+  }, [active])
 
-  // Track TanStack Query global state
-  const fetchCount = useIsFetching()
-  const mutateCount = useIsMutating()
-  const queryActive = fetchCount > 0 || mutateCount > 0
-
-  useEffect(() => {
-    if (queryActive && !loading) {
-      setLoading(true)
-      setProgress(30)
-    } else if (!queryActive && loading && progress < 100) {
-      setProgress(100)
-      const timer = setTimeout(() => {
-        setLoading(false)
-        setProgress(0)
-      }, 300)
-      return () => clearTimeout(timer)
-    }
-  }, [queryActive, loading, progress])
-
-  if (!loading && progress === 0) return null
+  if (progress === 0) return null
 
   return (
     <div
-      className="fixed top-0 left-0 right-0 z-[9999] h-[2px] bg-blue-600 transition-all duration-300 ease-out"
-      style={{
-        width: `${progress}%`,
-        opacity: progress === 100 ? 0 : 1,
-      }}
+      className="fixed top-0 left-0 z-[9999] h-[3px] bg-[#1d74d0] transition-all duration-200 ease-out pointer-events-none print:hidden"
+      style={{ width: `${progress}%`, opacity: progress === 100 ? 0 : 1, boxShadow: '0 0 8px #1d74d0' }}
       role="progressbar"
-      aria-valuenow={progress}
-      aria-valuemin={0}
-      aria-valuemax={100}
       aria-label="Loading"
     />
   )

@@ -1,5 +1,8 @@
 'use client'
 
+import { apiErrorMessage } from '@/lib/api/errorMessage'
+import { InvoiceStatusBadge } from './InvoiceStatusBadge'
+import { formatCurrency, formatDate } from '@/lib/format'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useQuery } from '@tanstack/react-query'
@@ -13,9 +16,11 @@ export function InvoiceListClient() {
   const router = useRouter()
   const [filters, setFilters] = useState<InvoiceFilters>({ page: 1, limit: 50 })
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['invoice-list', filters],
     queryFn: () => fetchInvoiceList(filters),
+    // Keep the current rows on screen while searching or paging.
+    placeholderData: (previous) => previous,
   })
 
   return (
@@ -26,6 +31,7 @@ export function InvoiceListClient() {
         breadcrumbs={[{ label: 'Invoices' }]}
         actions={
           <Button
+            data-nav
             variant="primary"
             icon={<Plus size={14} />}
             onClick={() => router.push('/dashboard/invoice/new')}
@@ -36,8 +42,8 @@ export function InvoiceListClient() {
       />
 
       <div className="mt-6">
-        <div className="flex gap-3 mb-4">
-          <div className="flex-1 relative">
+        <div className="flex flex-wrap gap-3 mb-4">
+          <div className="flex-1 min-w-[220px] relative">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
               type="text"
@@ -69,11 +75,16 @@ export function InvoiceListClient() {
           </select>
         </div>
 
-        {isLoading && <p className="text-sm text-gray-500">Loading...</p>}
+        {isLoading && <p role="status" className="text-sm text-gray-500">Loading invoices…</p>}
+        {isError && (
+          <p role="alert" className="mb-3 text-sm text-[#8c1f1f]">
+            {apiErrorMessage(error, 'Could not load invoices.')} <button type="button" className="underline" onClick={() => refetch()}>Try again</button>
+          </p>
+        )}
 
         {data && (
           <>
-            <div className="border rounded-lg overflow-hidden">
+            <div className="border rounded-lg overflow-x-auto bg-white">
               <table className="w-full text-sm">
                 <thead className="bg-gray-50 border-b">
                   <tr>
@@ -96,15 +107,13 @@ export function InvoiceListClient() {
                       <td className="px-4 py-3 text-gray-600">{inv.requestInvoiceNumber ?? '—'}</td>
                       <td className="px-4 py-3 text-gray-600">{inv.billToName ?? '—'}</td>
                       <td className="px-4 py-3 text-gray-900">
-                        {inv.currency} {inv.grandTotal ? parseFloat(inv.grandTotal).toLocaleString() : '—'}
+                        {inv.grandTotal ? formatCurrency(Number(inv.grandTotal), inv.currency) : '—'}
                       </td>
                       <td className="px-4 py-3">
-                        <span className={`px-2 py-1 rounded text-xs font-medium ${getStatusColor(inv.status)}`}>
-                          {inv.status}
-                        </span>
+                        <InvoiceStatusBadge status={inv.status} />
                       </td>
                       <td className="px-4 py-3 text-gray-600">
-                        {inv.issueDate ? new Date(inv.issueDate).toLocaleDateString() : '—'}
+                        {inv.issueDate ? formatDate(inv.issueDate) : '—'}
                       </td>
                     </tr>
                   ))}
@@ -153,14 +162,4 @@ export function InvoiceListClient() {
       </div>
     </div>
   )
-}
-
-function getStatusColor(status: string): string {
-  switch (status) {
-    case 'PAID': return 'bg-green-100 text-green-800'
-    case 'PARTIALLY_PAID': return 'bg-yellow-100 text-yellow-800'
-    case 'UNPAID': return 'bg-orange-100 text-orange-800'
-    case 'INVOICE_ISSUED': return 'bg-blue-100 text-blue-800'
-    default: return 'bg-gray-100 text-gray-800'
-  }
 }

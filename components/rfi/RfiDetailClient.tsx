@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { RfiPaper } from './RfiPaper'
 import { ClipboardList, Pencil, ArrowLeft, Send } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { apiErrorMessage } from '@/lib/api/errorMessage'
@@ -28,6 +29,7 @@ interface RfiDetailClientProps {
 export function RfiDetailClient({ id }: RfiDetailClientProps) {
   const router = useRouter()
   const queryClient = useQueryClient()
+  const [showPaper, setShowPaper] = useState(false)
   const perms = useRfiPermissions()
   const { can } = useAuth()
   const { success, error: toastError } = useToast()
@@ -302,6 +304,11 @@ export function RfiDetailClient({ id }: RfiDetailClientProps) {
           </div>
         </div>
       )}
+
+      <details className="card mt-4 p-4" onToggle={(e) => setShowPaper(e.currentTarget.open)}>
+        <summary className="cursor-pointer text-[13px] font-semibold text-[#18273a]">Request For Invoice paper (preview &amp; print)</summary>
+        {showPaper && <div className="mt-3"><RfiPaper rfi={rfi} /></div>}
+      </details>
     </div>
   )
 }

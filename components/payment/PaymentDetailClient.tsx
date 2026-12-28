@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -21,6 +22,8 @@ import { useToast } from '@/context/ToastContext'
 import { formatCurrency, formatDate } from '@/lib/format'
 
 interface Props { id: string }
+
+const METHOD_LABELS: Record<string, string> = { BANK_TRANSFER: 'Bank Transfer', RTGS: 'RTGS', SWIFT: 'SWIFT', CHEQUE: 'Cheque', CASH: 'Cash' }
 
 export function PaymentDetailClient({ id }: Props) {
   const router = useRouter()
@@ -119,7 +122,7 @@ export function PaymentDetailClient({ id }: Props) {
                 <div>
                   <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#7a8fa3]">Invoice</dt>
                   <dd className="text-[13px] text-[#123d6b] mt-1">
-                    <a href={`/dashboard/invoice/${payment.invoiceId}`} className="hover:underline">{payment.invoiceNumber}</a>
+                    <Link href={`/dashboard/invoice/${payment.invoiceId}`} className="hover:underline">{payment.invoiceNumber}</Link>
                   </dd>
                 </div>
                 <div>
@@ -132,7 +135,7 @@ export function PaymentDetailClient({ id }: Props) {
                 </div>
                 <div>
                   <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#7a8fa3]">Method</dt>
-                  <dd className="text-[13px] text-[#18273a] mt-1">{payment.lastPaymentMethod ?? '—'}</dd>
+                  <dd className="text-[13px] text-[#18273a] mt-1">{payment.lastPaymentMethod ? METHOD_LABELS[payment.lastPaymentMethod] ?? payment.lastPaymentMethod : '—'}</dd>
                 </div>
                 <div>
                   <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#7a8fa3]">Status</dt>

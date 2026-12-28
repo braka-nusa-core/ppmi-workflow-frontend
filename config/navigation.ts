@@ -47,7 +47,7 @@ export const FULL_NAV_CONFIG: NavGroupConfig[] = [
     // Visibility follows the backend permission (payment:read), not the legacy role shim (useRole maps every non-superadmin to "editor").
     items: [
       { label: 'Payment Monitor', href: ROUTES.finance.monitor,      iconName: 'DollarSign',    requiredPermission: 'payment:read' },
-      { label: 'Overdue',         href: ROUTES.finance.overdue,      iconName: 'AlertTriangle', badge: 'overdue', requiredPermission: 'payment:read' },
+      { label: 'Overdue',         href: ROUTES.finance.overdue,      iconName: 'AlertTriangle', requiredPermission: 'payment:read' },
       { label: 'Verification',    href: ROUTES.finance.verification, iconName: 'CheckSquare',   requiredPermission: 'payment:read' },
     ],
   },

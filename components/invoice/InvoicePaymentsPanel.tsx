@@ -1,5 +1,6 @@
 'use client'
 
+import { usePaymentPermissions } from '@/hooks/usePaymentPermissions'
 import { useRouter } from 'next/navigation'
 import { useQuery } from '@tanstack/react-query'
 import { Plus, TrendingUp } from 'lucide-react'
@@ -17,6 +18,7 @@ interface InvoicePaymentsPanelProps {
 
 export function InvoicePaymentsPanel({ invoice }: InvoicePaymentsPanelProps) {
   const router = useRouter()
+  const perms = usePaymentPermissions()
 
   const { data: result, isLoading } = useQuery({
     queryKey: ['payment-list', invoice.id],
@@ -36,7 +38,9 @@ export function InvoicePaymentsPanel({ invoice }: InvoicePaymentsPanelProps) {
           </div>
           <h3 className="text-[13px] font-semibold text-[#18273a]">Payment History</h3>
         </div>
+        {perms.canCreate && invoice.status !== 'PAID' && (
         <Button
+          data-nav
           size="sm"
           variant="secondary"
           icon={<Plus size={12} />}
@@ -44,6 +48,7 @@ export function InvoicePaymentsPanel({ invoice }: InvoicePaymentsPanelProps) {
         >
           Record Payment
         </Button>
+        )}
       </div>
 
       <div className="card-body">
@@ -63,7 +68,7 @@ export function InvoicePaymentsPanel({ invoice }: InvoicePaymentsPanelProps) {
           </div>
           <div className="px-4 py-3 rounded-lg bg-[#f7f9fb] border border-[#edf1f5]">
             <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#7a8fa3]">Status</dt>
-            <dd className="text-[12px] font-semibold text-[#18273a] mt-1 capitalize">{summary.status}</dd>
+            <dd className="text-[12px] font-semibold text-[#18273a] mt-1 capitalize">{{ PAID: 'Paid', PARTIAL: 'Partial' }[summary.status as string] ?? 'Unpaid'}</dd>
           </div>
         </div>
 

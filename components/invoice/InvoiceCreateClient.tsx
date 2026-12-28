@@ -208,6 +208,7 @@ export function InvoiceCreateClient() {
           <InvoicePreviewPanel
             formValues={formValues}
             preview={preview}
+            vesselName={draft?.vesselName}
           />
         </div>
       </div>

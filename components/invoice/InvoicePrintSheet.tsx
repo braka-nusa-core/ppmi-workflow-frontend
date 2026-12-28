@@ -3,14 +3,19 @@ import type { InvoiceDetail, InvoiceItem } from '@/types/invoice'
 const cell = { border: '1px solid #222', padding: '5px 6px', verticalAlign: 'top' as const }
 
 /** Printed by the browser ("Save as PDF"); only `.print-sheet` shows on paper (app/globals.css). */
-export function InvoicePrintSheet({ invoice: v, items }: { invoice: InvoiceDetail; items: InvoiceItem[] }) {
+export function InvoicePrintSheet({ invoice: v, items, screen = false }: {
+  invoice: InvoiceDetail
+  items: InvoiceItem[]
+  /** Show on screen (create/edit live preview) instead of only on paper. */
+  screen?: boolean
+}) {
   const money = (value?: string | null) =>
     value ? `${v.currency} ${Number(value).toLocaleString('id-ID', { minimumFractionDigits: 2 })}` : '-'
   const date = (value?: string | Date | null) =>
     value ? new Date(value).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '-'
 
   return (
-    <div className="print-sheet" data-print-sheet style={{ fontFamily: 'Arial, sans-serif', fontSize: 12, color: '#111' }}>
+    <div className={screen ? undefined : 'print-sheet'} data-print-sheet={screen ? undefined : true} style={{ ...(screen ? { background: '#fff', padding: 32 } : {}), fontFamily: 'Arial, sans-serif', fontSize: 12, color: '#111' }}>
       {/* eslint-disable-next-line @next/next/no-img-element -- static letterhead for print */}
       <img src="/pdf-assets/ppmi-header.png" alt="PT Pandi Proteksi Marine Indonesia" style={{ width: 230 }} />
       <h1 style={{ textAlign: 'right', fontSize: 26, fontWeight: 800 }}>INVOICE</h1>

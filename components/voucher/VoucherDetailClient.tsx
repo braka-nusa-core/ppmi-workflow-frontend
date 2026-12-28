@@ -14,6 +14,7 @@ import { ReasonDialog } from '@/components/modal/ReasonDialog'
 import { BaseModal, ModalHeader, ModalBody, ModalFooter } from '@/components/modal/BaseModal'
 import { DocumentWorkspace } from '@/components/finance-documents/DocumentWorkspace'
 import { PaperPreview, PaymentVoucherPaper, PaymentReceiptPaper } from '@/components/finance-documents/PaymentPapers'
+import { EditableTemplate } from '@/components/finance-documents/EditableTemplate'
 import { PrintButton } from '@/components/finance-documents/PrintButton'
 import { VoucherStatusBadge, VoucherTypeBadge } from './VoucherStatusBadge'
 import { useToast } from '@/context/ToastContext'
@@ -27,7 +28,7 @@ import { fetchInvoiceDetail } from '@/lib/api/invoice'
 import { getVoucherActions } from '@/lib/adapters/voucher'
 import { VoucherAttachments } from './VoucherAttachments'
 import { asOfficePaper, officeKindOf } from '@/lib/voucherKinds'
-import { buildPaymentVoucherPaper, buildPaymentReceiptPaper, exactAmount } from '@/lib/finance-documents/papers'
+import { buildPaymentVoucherPaper, templateAmount, buildPaymentReceiptPaper, exactAmount } from '@/lib/finance-documents/papers'
 import { formatDate } from '@/lib/format'
 
 type Dialog = 'submit' | 'delete' | 'approve' | 'reject' | 'paid' | null
@@ -90,7 +91,8 @@ export function VoucherDetailClient({ id }: { id: string }) {
     paymentDate: v.incomingPayment?.paymentDate,
   })
   const showReceipt = v.type === 'PREMIUM_INSURED'
-  const activePaper = showReceipt && paper === 'receipt' ? 'receipt' : 'voucher'
+  const isInsurer = v.type === 'PREMIUM_INSURANCE'
+  const activePaper = (showReceipt || isInsurer) && paper === 'receipt' ? 'receipt' : 'voucher'
 
   const info = (
     <div className="flex-1 min-w-0 overflow-y-auto p-6">
@@ -149,7 +151,7 @@ export function VoucherDetailClient({ id }: { id: string }) {
   const preview = (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2 print:hidden">
-        {showReceipt && (
+        {(showReceipt || isInsurer) && (
           <div role="tablist" aria-label="Document" className="inline-flex rounded border border-gray-300 overflow-hidden text-xs">
             {(['voucher', 'receipt'] as const).map((k) => (
               <button key={k} type="button" role="tab" aria-selected={activePaper === k} onClick={() => setPaper(k)}
@@ -159,11 +161,32 @@ export function VoucherDetailClient({ id }: { id: string }) {
             ))}
           </div>
         )}
-        <PrintButton label={activePaper === 'receipt' ? 'Print receipt' : 'Print voucher'} />
+        {!(isInsurer && activePaper === 'receipt') && <PrintButton label={activePaper === 'receipt' ? 'Print receipt' : 'Print voucher'} />}
       </div>
+      {isInsurer && activePaper === 'receipt' ? (
+        <EditableTemplate key={v.id} initial={{
+          title: 'PAYMENT RECEIPT',
+          subtitle: 'THE INSURANCE',
+          meta: [
+            { label: 'Voucher No', value: v.voucherNumber },
+            { label: 'Date Of Inception', value: '' },
+            { label: 'Type Of Insurance', value: inv?.insuranceTypeLabel ?? '' },
+          ],
+          rows: [
+            { label: 'The Insurance', value: v.payee ?? '' },
+            { label: 'Invoice No', value: v.invoice?.invoiceNumber ?? '' },
+            { label: 'Name of Vessel', value: v.invoice?.vesselName ?? '' },
+            { label: 'Period of Date', value: '' },
+            { label: 'Currency/Amount/Premium Payment', value: templateAmount(v.amount, v.currency) },
+            { label: 'Date of Payment', value: '' },
+          ],
+          signatures: [{ role: 'Signed for and on Behalf of:' }, { role: 'Approved By:' }],
+        }} />
+      ) : (
       <PaperPreview>
         {activePaper === 'receipt' ? <PaymentReceiptPaper model={receiptPaper} /> : <PaymentVoucherPaper model={voucherPaper} />}
       </PaperPreview>
+      )}
     </div>
   )
 

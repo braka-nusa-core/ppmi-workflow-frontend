@@ -70,7 +70,7 @@ export function MsigEditor({ template, form }: { template: MsigTemplate; form: U
         if (el.id === 'M08' || el.id === 'M14' || el.id === 'M25') {
           return (
             <Row key={el.id} id={el.id} label={el.label}>
-              <QsOptionSelect control={control} name={`pniOverrides.text.${el.id}`} label={el.label}
+              <QsOptionSelect control={control} name={`pniOverrides.text.${el.id}`} label={el.label ?? el.id}
                 group={el.id === 'M08' ? 'PREMIUM_WARRANTY' : 'SECURITY'} />
               <Protected paragraphs={el.paragraphs} />
             </Row>

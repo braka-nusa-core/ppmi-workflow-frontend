@@ -204,7 +204,7 @@ export function InvoiceEditClient({ id }: Props) {
           {previewError && (
             <p role="status" className="px-6 pt-4 text-xs text-amber-700">Totals are not up to date. Complete the item descriptions and check the amounts.</p>
           )}
-          <InvoicePreviewPanel formValues={formValues} preview={preview} />
+          <InvoicePreviewPanel formValues={formValues} preview={preview} vesselName={invoice.vesselName} />
         </div>
       </div>
     </div>

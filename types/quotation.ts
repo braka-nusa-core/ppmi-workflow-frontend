@@ -422,6 +422,7 @@ interface CreateQuotationBaseFields {
   insuranceLabelValue?: string
   confirmedAcceptedBy?: string
   templateVersion?: string
+  voyageType?: QuotationVoyageType
 }
 
 export type CreateQuotationPayload =
@@ -430,7 +431,7 @@ export type CreateQuotationPayload =
 
 /** Mirrors updateQuotationSchema — every field optional, no clientId/client XOR constraint. */
 export type UpdateQuotationPayload = Partial<
-  CreateQuotationBaseFields & { clientId: string }
+  Omit<CreateQuotationBaseFields, 'voyageType'> & { clientId: string }
 > & { /** null clears it (PATCH /quotations/:id) */ voyageType?: QuotationVoyageType | null }
 
 /** Mirrors actionNoteSchema — used by submit/approve/reject/request-revision/insurance-approve/insurance-revision. */

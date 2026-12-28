@@ -8,7 +8,7 @@ const paymentMethodEnum = z.enum(
 // Matches POST /invoices/:invoiceId/incoming-payments per Phase 4.
 // { paymentDate, amount, paymentMethod, bankId, receiptNumber, notes }.
 export const recordPaymentSchema = z.object({
-  paidAmount:      z.number({ invalid_type_error: 'Amount is required' }).min(1, 'Amount must be greater than 0'),
+  paidAmount:      z.number({ invalid_type_error: 'Amount is required' }).positive('Amount must be greater than 0'),
   paidDate:        z.string().min(1, 'Payment date is required'),
   paymentMethod:   paymentMethodEnum,
   bankId:          z.string().optional(),
@@ -21,7 +21,7 @@ export type RecordPaymentFormData = z.infer<typeof recordPaymentSchema>
 export const createPaymentSchema = z.object({
   invoiceId:       z.string().min(1, 'Invoice is required'),
   paidDate:        z.string().min(1, 'Payment date is required'),
-  paidAmount:      z.number({ invalid_type_error: 'Amount is required' }).min(1, 'Amount must be greater than 0'),
+  paidAmount:      z.number({ invalid_type_error: 'Amount is required' }).positive('Amount must be greater than 0'),
   paymentMethod:   paymentMethodEnum,
   bankId:          z.string().optional(),
   receiptNumber:   z.string().optional(),
