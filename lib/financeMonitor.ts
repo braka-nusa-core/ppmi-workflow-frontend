@@ -61,10 +61,13 @@ export function money(value: string | null | undefined, currency: string): strin
 
 export const KIND_LABEL: Record<DueKind, string> = { INCOMING: 'Incoming (insured)', OUTGOING: 'Outgoing (insurer)', GENERAL: 'General' }
 
-/** Where a due row can be opened: an invoice or a voucher. Outgoing rows carry no policy id, so they have no link. */
-export function dueItemHref(item: DueItem): string | null {
+/** Where a due row can be opened. Outgoing rows carry only a policy number, so the caller passes number → id. */
+export function dueItemHref(item: DueItem, policyIds: Record<string, string> = {}): string | null {
   const r = item.reference as Partial<{ invoiceId: string; voucherId: string }>
   if (item.kind === 'INCOMING' && r.invoiceId) return `/dashboard/invoice/${r.invoiceId}`
+  const o = item.reference as Partial<{ outgoingPaymentId: string; policyNumber: string | null }>
+  const policyId = o.policyNumber ? policyIds[o.policyNumber] : undefined
+  if (item.kind === 'OUTGOING' && o.outgoingPaymentId && policyId) return `/dashboard/outgoing-payment/${o.outgoingPaymentId}?policyId=${policyId}`
   if (item.kind === 'GENERAL' && r.voucherId) return `/dashboard/voucher/${r.voucherId}`
   return null
 }

@@ -1,5 +1,6 @@
 'use client'
 
+import { refreshFinance } from '@/lib/refreshFinance'
 import { useState } from 'react'
 import Link from 'next/link'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -42,14 +43,11 @@ export function PaymentApprovalsClient() {
   })
 
   const done = (title: string, msg: string) => {
-    qc.invalidateQueries({ queryKey: ['payment-approvals'] })
-    qc.invalidateQueries({ queryKey: ['payment-list'] })
-    qc.invalidateQueries({ queryKey: ['payment-detail'] })
-    qc.invalidateQueries({ queryKey: ['outgoing-payment-list'] })
+    refreshFinance(qc)
     setApproving(null); setRejecting(null); setCancelling(null); setDialogError(null)
     success(title, msg)
   }
-  const fail = (e: unknown, fallback: string) => setDialogError(apiErrorMessage(e, fallback))
+  const fail = (e: unknown, fallback: string) => { refreshFinance(qc); setDialogError(apiErrorMessage(e, fallback)) }
 
   const approve = useMutation({
     mutationFn: (i: PaymentApprovalItem) => approvePaymentRequest(i.id),
@@ -95,6 +93,9 @@ export function PaymentApprovalsClient() {
             : (data?.data.length ?? 0) === 0 ? <p className="text-[13px] text-[#7a8fa3] py-10 text-center">No {status.toLowerCase()} requests.</p>
             : (
               <div className="overflow-x-auto card">
+                {(data?.pagination?.total ?? 0) > (data?.data.length ?? 0) && (
+                  <p className="p-3 text-[11px] text-[#7a5000]">Showing the newest {data!.data.length} of {data!.pagination!.total} requests.</p>
+                )}
                 <table className="w-full text-[12px]">
                   <thead>
                     <tr className="text-left text-[10px] uppercase tracking-wider text-[#7a8fa3]">
@@ -120,7 +121,7 @@ export function PaymentApprovalsClient() {
                           <td className="p-3 max-w-[260px] whitespace-pre-wrap">{item.reason}</td>
                           <td className="p-3">{item.requestedByName ?? '—'}<div className="text-[11px] text-[#7a8fa3]">{formatDate(item.createdAt)}</div></td>
                           <td className="p-3">
-                            <span className={`inline-flex px-2 py-0.5 rounded text-[11px] font-medium border ${BADGE[item.status]}`}>{item.status}</span>
+                            <span className={`inline-flex px-2 py-0.5 rounded text-[11px] font-medium border ${BADGE[item.status]}`}>{item.status.charAt(0) + item.status.slice(1).toLowerCase()}</span>
                             {item.decidedByName && <div className="text-[11px] text-[#7a8fa3] mt-1">by {item.decidedByName}</div>}
                             {item.decisionNotes && <div className="text-[11px] text-[#7a8fa3] max-w-[200px] whitespace-pre-wrap">{item.decisionNotes}</div>}
                           </td>

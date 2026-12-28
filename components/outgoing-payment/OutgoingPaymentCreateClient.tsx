@@ -12,7 +12,9 @@ import { Button } from '@/components/ui/Button'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { FormField, FormSection } from '@/components/form/FormField'
 import { Input, Select } from '@/components/ui/Input'
-import { formatCurrency } from '@/lib/format'
+import { ErrorState } from '@/components/feedback/ErrorState'
+import { usePaymentPermissions } from '@/hooks/usePaymentPermissions'
+import { apiErrorMessage } from '@/lib/api/errorMessage'
 import { useToast } from '@/context/ToastContext'
 import { ROUTES } from '@/config/routes'
 
@@ -21,6 +23,7 @@ export function OutgoingPaymentCreateClient() {
   const searchParams = useSearchParams()
   const queryClient = useQueryClient()
   const { success, error: toastError } = useToast()
+  const { canCreate } = usePaymentPermissions()
 
   const policyIdParam = searchParams.get('policyId') ?? ''
   const participantIdParam = searchParams.get('participantId') ?? ''
@@ -53,6 +56,18 @@ export function OutgoingPaymentCreateClient() {
     if (participantIdParam) setValue('policyParticipantId', participantIdParam)
   }, [policyIdParam, participantIdParam, setValue])
 
+  // The suggestion is in the invoice currency, so the payment must start in it too.
+  const invoiceCurrency = list.data?.invoice?.currency
+  useEffect(() => {
+    if (invoiceCurrency) setValue('currency', invoiceCurrency)
+  }, [invoiceCurrency, setValue])
+
+  // One payment per participant: open the existing one instead of failing on save.
+  const existingId = participant?.outgoingPayment?.id
+  useEffect(() => {
+    if (existingId) router.replace(ROUTES.outgoingPayment.detail(existingId, policyIdParam))
+  }, [existingId, policyIdParam, router])
+
   useEffect(() => {
     const suggested = Number(participant?.suggestedAmount)
     if (suggested > 0) setValue('amount', suggested)
@@ -66,12 +81,15 @@ export function OutgoingPaymentCreateClient() {
       router.push(ROUTES.outgoingPayment.detail(result.id, variables.policyId))
     },
     onError: (err: unknown) => {
-      const message = err instanceof Error ? err.message : 'Could not create the payment.'
-      toastError('Save failed', message)
+      toastError('Save failed', apiErrorMessage(err, 'Could not create the payment.'))
     },
   })
 
   const onSubmit = (data: CreateOutgoingPaymentFormData) => createMutation.mutate(data)
+
+  if (!canCreate) {
+    return <div className="page-container"><ErrorState message="You cannot do this" description="This needs the payment:create permission." /></div>
+  }
 
   const cancel = () => {
     reset()

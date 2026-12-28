@@ -1,5 +1,6 @@
 'use client'
 
+import { refreshFinance } from '@/lib/refreshFinance'
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -41,7 +42,7 @@ export function VoucherDetailClient({ id }: { id: string }) {
   const { user } = useAuth()
   const [dialog, setDialog] = useState<Dialog>(null)
   const [dialogError, setDialogError] = useState<string | null>(null)
-  const [paidAt, setPaidAt] = useState(new Date().toISOString().slice(0, 10))
+  const [paidAt, setPaidAt] = useState(new Date().toLocaleDateString('en-CA'))
   const [paper, setPaper] = useState<'voucher' | 'receipt'>('voucher')
 
   const { data: v, isLoading, isError, refetch } = useQuery({
@@ -54,6 +55,7 @@ export function VoucherDetailClient({ id }: { id: string }) {
   })
 
   const refresh = () => {
+    refreshFinance(qc)
     qc.invalidateQueries({ queryKey: ['voucher-detail', id] })
     qc.invalidateQueries({ queryKey: ['voucher-list'] })
   }
@@ -83,7 +85,7 @@ export function VoucherDetailClient({ id }: { id: string }) {
     voucherNumber: v.voucherNumber, voucherDate: v.voucherDate, bankName: v.bankName, bankAccountName: v.bankAccountName,
     bankAccountNumber: v.bankAccountNumber, currency: v.currency, amount: v.amount, description: v.description,
     signedByName: v.signedByName, acknowledgedByName: v.acknowledgedByName,
-  }), officeKindOf(v.voucherNumber))
+  }), officeKindOf(v.type, v.voucherNumber))
   const receiptPaper = buildPaymentReceiptPaper({
     voucherNumber: v.voucherNumber, dateOfInception: inv?.policy?.periodStart, typeOfInsurance: inv?.insuranceTypeLabel,
     theInsured: inv?.billToName ?? v.invoice?.billToName, invoiceNumber: v.invoice?.invoiceNumber, vesselName: v.invoice?.vesselName ?? inv?.vesselName,

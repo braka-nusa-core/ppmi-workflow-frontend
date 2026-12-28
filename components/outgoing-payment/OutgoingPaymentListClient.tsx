@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Plus, ArrowUpCircle, AlertCircle } from 'lucide-react'
 import { fetchOutgoingPaymentList } from '@/lib/api/outgoingPayment'
 import { fetchPolicyList } from '@/lib/api/policy'
+import { usePaymentPermissions } from '@/hooks/usePaymentPermissions'
 import { apiErrorMessage } from '@/lib/api/errorMessage'
 import { Select } from '@/components/ui/Input'
 import { Button } from '@/components/ui/Button'
@@ -33,15 +34,17 @@ export function OutgoingPaymentListClient() {
 
   const participants = paymentData?.participants ?? []
 
+  // Totals of the recorded payments, one row per currency (IDR and USD are never added together).
   const summary = useMemo(() => {
-    if (!participants.length) return { total: 0, paid: 0, remaining: 0 }
-    const total = participants.reduce((s, p) => s + (parseFloat(p.suggestedAmount || '0') || 0), 0)
-    const paid = participants.reduce((s, p) => {
-      if (!p.outgoingPayment) return s
-      return s + parseFloat(p.outgoingPayment.paid)
-    }, 0)
-    return { total, paid, remaining: total - paid }
+    const by = new Map<string, { total: number; paid: number }>()
+    for (const { outgoingPayment: p } of participants) {
+      if (!p) continue
+      const row = by.get(p.currency) ?? { total: 0, paid: 0 }
+      by.set(p.currency, { total: row.total + parseFloat(p.amount), paid: row.paid + parseFloat(p.paid) })
+    }
+    return by.size ? Array.from(by) : [['IDR', { total: 0, paid: 0 }] as const]
   }, [participants])
+  const suggestedCurrency = (paymentData?.invoice?.currency ?? 'IDR') as 'IDR' | 'USD'
 
   if (!selectedPolicyId) {
     return (
@@ -102,26 +105,18 @@ export function OutgoingPaymentListClient() {
           />
         ) : (
           <>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-              <div className="card">
-                <div className="card-body py-4">
-                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Total Obligation</p>
-                  <p className="text-xl font-bold">{formatCurrency(summary.total)}</p>
-                </div>
+            {summary.map(([currency, t]) => (
+              <div key={currency} className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+                {([['Total Payments', t.total, ''], ['Paid', t.paid, 'text-green-600'], ['Remaining', t.total - t.paid, 'text-orange-600']] as const).map(([label, value, tone]) => (
+                  <div key={label} className="card">
+                    <div className="card-body py-4">
+                      <p className="text-xs uppercase tracking-wide text-muted-foreground">{label}</p>
+                      <p className={`text-xl font-bold ${tone}`}>{formatCurrency(value, currency as 'IDR' | 'USD')}</p>
+                    </div>
+                  </div>
+                ))}
               </div>
-              <div className="card">
-                <div className="card-body py-4">
-                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Paid</p>
-                  <p className="text-xl font-bold text-green-600">{formatCurrency(summary.paid)}</p>
-                </div>
-              </div>
-              <div className="card">
-                <div className="card-body py-4">
-                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Remaining</p>
-                  <p className="text-xl font-bold text-orange-600">{formatCurrency(summary.remaining)}</p>
-                </div>
-              </div>
-            </div>
+            ))}
 
             {participants.length === 0 ? (
               <div className="card">
@@ -135,6 +130,7 @@ export function OutgoingPaymentListClient() {
                   <ParticipantCard
                     key={participant.id}
                     participant={participant}
+                    suggestedCurrency={suggestedCurrency}
                     policyId={selectedPolicyId}
                     onRefresh={refetch}
                   />
@@ -152,13 +148,17 @@ function ParticipantCard({
   participant,
   policyId,
   onRefresh,
+  suggestedCurrency,
 }: {
+  suggestedCurrency: 'IDR' | 'USD'
   participant: PolicyParticipantWithPayment
   policyId: string
   onRefresh: () => void
 }) {
   const router = useRouter()
+  const { canCreate } = usePaymentPermissions()
   const payment = participant.outgoingPayment
+  const currency = (payment?.currency ?? 'IDR') as 'IDR' | 'USD'
   const suggestedAmount = parseFloat(participant.suggestedAmount || '0') || 0
 
   return (
@@ -173,7 +173,7 @@ function ParticipantCard({
           </div>
           <div className="text-right">
             <p className="text-xs text-muted-foreground">Suggested Amount</p>
-            <p className="text-lg font-semibold">{formatCurrency(suggestedAmount)}</p>
+            <p className="text-lg font-semibold">{participant.suggestedAmount ? formatCurrency(suggestedAmount, suggestedCurrency) : '—'}</p>
           </div>
         </div>
       </div>
@@ -183,12 +183,12 @@ function ParticipantCard({
             <div className="flex items-center justify-between py-3 border-y">
               <div>
                 <p className="text-xs text-muted-foreground">Total Payment</p>
-                <p className="text-lg font-bold">{formatCurrency(parseFloat(payment.amount))}</p>
+                <p className="text-lg font-bold">{formatCurrency(parseFloat(payment.amount), currency)}</p>
               </div>
               <div className="text-right">
                 <p className="text-xs text-muted-foreground">Paid / Remaining</p>
                 <p className="font-semibold">
-                  {formatCurrency(parseFloat(payment.paid))} / {formatCurrency(parseFloat(payment.amount) - parseFloat(payment.paid))}
+                  {formatCurrency(parseFloat(payment.paid), currency)} / {formatCurrency(parseFloat(payment.amount) - parseFloat(payment.paid), currency)}
                 </p>
               </div>
             </div>
@@ -199,8 +199,8 @@ function ParticipantCard({
                 {payment.installments.map((inst) => (
                   <div key={inst.id} className="flex items-center justify-between p-3 bg-muted/30 rounded-lg">
                     <div>
-                      <p className="font-medium">{formatCurrency(parseFloat(inst.amount))}</p>
-                      <p className="text-xs text-muted-foreground">{formatDate(inst.paymentDate)}</p>
+                      <p className="font-medium">{formatCurrency(parseFloat(inst.amount), currency)}</p>
+                      <p className="text-xs text-muted-foreground">{inst.isPaid ? `Paid ${formatDate(inst.paymentDate)}` : `${inst.isOverdue ? 'Overdue' : 'Due'} ${formatDate(inst.dueDate)}`}</p>
                     </div>
                     <div className="flex gap-2">
                       {inst.proofUrl && (
@@ -225,10 +225,12 @@ function ParticipantCard({
         ) : (
           <div className="text-center py-6">
             <p className="text-muted-foreground mb-3">No payment recorded yet</p>
+            {canCreate && (
             <Button onClick={() => router.push(`${ROUTES.outgoingPayment.new}?policyId=${policyId}&participantId=${participant.id}`)}>
               <Plus className="w-4 h-4 mr-2" />
               Record Payment
             </Button>
+            )}
           </div>
         )}
       </div>

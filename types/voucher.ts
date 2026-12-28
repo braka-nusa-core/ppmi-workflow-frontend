@@ -6,7 +6,7 @@
  *   PREMIUM_INSURANCE premium PPMI pays to the insurer   → outgoingPaymentId (required), outgoingInstallmentId (optional)
  *   GENERAL           non-insurance Finance payment      → payee + description + amount + currency required; only type with dueDate / mark-paid
  */
-export const VOUCHER_TYPES = ['PREMIUM_INSURED', 'PREMIUM_INSURANCE', 'GENERAL'] as const
+export const VOUCHER_TYPES = ['PREMIUM_INSURED', 'PREMIUM_INSURANCE', 'GENERAL', 'OPERATIONAL', 'PETTY_CASH'] as const
 export type VoucherType = (typeof VOUCHER_TYPES)[number]
 
 export const VOUCHER_STATUSES = ['DRAFT', 'WAITING_APPROVAL', 'APPROVED', 'REJECTED'] as const
@@ -18,6 +18,8 @@ export const VOUCHER_TYPE_LABELS: Record<VoucherType, string> = {
   PREMIUM_INSURED: 'Premium — Insured',
   PREMIUM_INSURANCE: 'Premium — Insurance',
   GENERAL: 'General Payment',
+  OPERATIONAL: 'Operational Voucher',
+  PETTY_CASH: 'Petty Cash',
 }
 
 export interface VoucherInvoiceRef {

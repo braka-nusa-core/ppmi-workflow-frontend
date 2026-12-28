@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { LoadingSkeleton } from '@/components/feedback/LoadingSkeleton'
@@ -8,7 +8,7 @@ import { ErrorState } from '@/components/feedback/ErrorState'
 import { usePaymentPermissions } from '@/hooks/usePaymentPermissions'
 import { fetchDuePayments } from '@/lib/api/finance'
 import { apiErrorMessage } from '@/lib/api/errorMessage'
-import { money } from '@/lib/financeMonitor'
+import { money, KIND_LABEL } from '@/lib/financeMonitor'
 import { DUE_KINDS, type DueKind } from '@/types/finance'
 import { DueTable, Pager } from './DueTable'
 
@@ -22,7 +22,9 @@ export function OverduePaymentsClient() {
   const [page, setPage] = useState(1)
   const filters = { status: 'OVERDUE' as const, kind: kind || undefined, currency: currency || undefined, page, limit: LIMIT }
 
-  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['finance-due', filters], queryFn: () => fetchDuePayments(filters), enabled: canRead })
+  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['finance-due', filters], queryFn: () => fetchDuePayments(filters), enabled: canRead, refetchOnMount: 'always' })
+  // Rows can disappear after a payment; do not stay on a page that no longer exists.
+  useEffect(() => { if (data && data.items.length === 0 && data.total > 0 && page > 1) setPage(1) }, [data, page])
 
   return (
     <div className="page-container">
@@ -36,7 +38,7 @@ export function OverduePaymentsClient() {
               <label htmlFor="due-kind" className="block text-[10px] font-semibold uppercase tracking-wider text-[#7a8fa3] mb-1">Type</label>
               <select id="due-kind" value={kind} onChange={(e) => { setKind(e.target.value as DueKind | ''); setPage(1) }} className="rounded border border-[#d5e3ef] px-2 py-1.5 text-[12px]">
                 <option value="">All</option>
-                {DUE_KINDS.map((k) => <option key={k} value={k}>{k.charAt(0) + k.slice(1).toLowerCase()}</option>)}
+                {DUE_KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
               </select>
             </div>
             <div>

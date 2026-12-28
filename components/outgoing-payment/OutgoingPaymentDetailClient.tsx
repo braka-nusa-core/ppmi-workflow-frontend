@@ -1,12 +1,13 @@
 'use client'
 
+import { refreshFinance } from '@/lib/refreshFinance'
 import { useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Plus, Upload, Trash2, Download, CheckCircle2, Clock } from 'lucide-react'
 import {
   fetchOutgoingPaymentDetail, fetchOutgoingPaymentList, createOutgoingInstallment, deleteOutgoingInstallment,
-  payOutgoingInstallment, uploadOutgoingInstallmentProof,
+  payOutgoingInstallment, uploadOutgoingInstallmentProof, updateOutgoingPayment, deleteOutgoingPayment,
 } from '@/lib/api/outgoingPayment'
 import { Button } from '@/components/ui/Button'
 import { PageHeader } from '@/components/layout/PageHeader'
@@ -20,7 +21,8 @@ import { apiErrorMessage } from '@/lib/api/errorMessage'
 import { usePaymentPermissions } from '@/hooks/usePaymentPermissions'
 import { useToast } from '@/context/ToastContext'
 import { ROUTES } from '@/config/routes'
-import type { OutgoingInstallmentItem } from '@/types/outgoingPayment'
+import { OutgoingPaymentStatusBadge } from './OutgoingPaymentStatusBadge'
+import type { OutgoingInstallmentItem, OutgoingPaymentItem } from '@/types/outgoingPayment'
 
 /** Backend (outgoing-payments.service.ts): an outgoing payment can have at most 4 installments. */
 const MAX_INSTALLMENTS = 4
@@ -40,6 +42,8 @@ export function OutgoingPaymentDetailClient({ id }: OutgoingPaymentDetailClientP
   const [deleting, setDeleting] = useState<OutgoingInstallmentItem | null>(null)
   const [paying, setPaying] = useState<OutgoingInstallmentItem | null>(null)
   const [dialogError, setDialogError] = useState<string | null>(null)
+  const [editing, setEditing] = useState(false)
+  const [cancelling, setCancelling] = useState(false)
 
   const { data: payment, isLoading, isError, refetch } = useQuery({
     queryKey: ['outgoing-payment-detail', id, policyId],
@@ -54,11 +58,12 @@ export function OutgoingPaymentDetailClient({ id }: OutgoingPaymentDetailClientP
   })
 
   const refresh = () => {
+    refreshFinance(queryClient)
     queryClient.invalidateQueries({ queryKey: ['outgoing-payment-detail', id] })
     queryClient.invalidateQueries({ queryKey: ['outgoing-payment-list'] })
     queryClient.invalidateQueries({ queryKey: ['payment-approvals'] })
   }
-  const closeDialogs = () => { setDeleting(null); setPaying(null); setDialogError(null) }
+  const closeDialogs = () => { setDeleting(null); setPaying(null); setEditing(false); setCancelling(false); setDialogError(null) }
 
   // PLANNED installment → deleted at once. PAID installment → needs a reason and becomes an approval request.
   const deleteMutation = useMutation({
@@ -79,6 +84,21 @@ export function OutgoingPaymentDetailClient({ id }: OutgoingPaymentDetailClientP
     mutationFn: (v: { installmentId: string; file: File }) => uploadOutgoingInstallmentProof(v.installmentId, v.file),
     onSuccess: () => { refresh(); success('Proof Uploaded', 'Proof of payment saved.') },
     onError: (e) => toastError('Upload failed', apiErrorMessage(e, 'Could not upload the proof.')),
+  })
+
+  const editMutation = useMutation({
+    mutationFn: (v: { amount?: number; currency?: string; notes: string | null }) => updateOutgoingPayment(id, v),
+    onSuccess: () => { refresh(); closeDialogs(); success('Payment Updated', 'Changes saved.') },
+    onError: (e) => setDialogError(apiErrorMessage(e, 'Could not update the payment.')),
+  })
+  const cancelMutation = useMutation({
+    mutationFn: () => deleteOutgoingPayment(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['outgoing-payment-list'] })
+      success('Payment Cancelled', 'The payment and its planned installments were removed.')
+      router.push(`${ROUTES.outgoingPayment.list}?policyId=${policyId}`)
+    },
+    onError: (e) => setDialogError(apiErrorMessage(e, 'Could not cancel the payment.')),
   })
 
   if (!policyId) {
@@ -111,7 +131,12 @@ export function OutgoingPaymentDetailClient({ id }: OutgoingPaymentDetailClientP
 
   const paidAmount = parseFloat(payment.paid)
   const totalAmount = parseFloat(payment.amount)
-  const remainingAmount = totalAmount - paidAmount
+  // In cents, so float leftovers never show or block the last installment.
+  const cents = (v: number) => Math.round(v * 100)
+  const remainingAmount = (cents(totalAmount) - cents(paidAmount)) / 100
+  // The backend also counts planned installments against the amount.
+  const plannable = (cents(totalAmount) - payment.installments.reduce((s, i) => s + cents(parseFloat(i.amount)), 0)) / 100
+  const hasPaid = payment.installments.some((i) => i.isPaid)
   const currency = (payment.currency || 'IDR') as 'IDR' | 'USD'
 
   return (
@@ -135,8 +160,14 @@ export function OutgoingPaymentDetailClient({ id }: OutgoingPaymentDetailClientP
         <div className="space-y-6 max-w-4xl">
           {/* Payment summary */}
           <div className="card">
-            <div className="card-header">
+            <div className="card-header flex items-center justify-between">
               <h3 className="text-base font-semibold">Payment Information</h3>
+              {perms.canUpdate && (
+                <div className="flex gap-2">
+                  <Button size="sm" variant="secondary" onClick={() => { setDialogError(null); setEditing(true) }}>Edit</Button>
+                  {!hasPaid && <Button size="sm" variant="ghost" onClick={() => { setDialogError(null); setCancelling(true) }}>Cancel payment</Button>}
+                </div>
+              )}
             </div>
             <div className="card-body">
               <div className="grid grid-cols-2 gap-6">
@@ -146,7 +177,7 @@ export function OutgoingPaymentDetailClient({ id }: OutgoingPaymentDetailClientP
                 </div>
                 <div>
                   <p className="text-xs uppercase tracking-wide text-muted-foreground mb-1">Status</p>
-                  <p className="text-sm font-medium">{payment.status}</p>
+                  <OutgoingPaymentStatusBadge status={payment.status} />
                 </div>
                 <div>
                   <p className="text-xs uppercase tracking-wide text-muted-foreground mb-1">Total Amount</p>
@@ -178,7 +209,7 @@ export function OutgoingPaymentDetailClient({ id }: OutgoingPaymentDetailClientP
           <div className="card">
             <div className="card-header flex items-center justify-between">
               <h3 className="text-base font-semibold">Installments ({payment.installments.length}/{MAX_INSTALLMENTS})</h3>
-              {perms.canCreate && payment.installments.length < MAX_INSTALLMENTS && (
+              {perms.canCreate && payment.installments.length < MAX_INSTALLMENTS && plannable > 0 && (
                 <Button size="sm" onClick={() => setShowInstallmentForm(!showInstallmentForm)}>
                   <Plus className="w-4 h-4 mr-2" />
                   Add Installment
@@ -190,7 +221,7 @@ export function OutgoingPaymentDetailClient({ id }: OutgoingPaymentDetailClientP
                 <InstallmentForm
                   paymentId={id}
                   policyId={policyId}
-                  maxAmount={remainingAmount}
+                  maxAmount={plannable}
                   currency={currency}
                   onSuccess={() => { setShowInstallmentForm(false); refetch() }}
                   onCancel={() => setShowInstallmentForm(false)}
@@ -275,7 +306,14 @@ export function OutgoingPaymentDetailClient({ id }: OutgoingPaymentDetailClientP
         loading={deleteMutation.isPending} error={dialogError}
         onSubmit={(reason) => deleting && deleteMutation.mutate({ installment: deleting, reason })}
       />
+      <ConfirmDialog
+        open={cancelling} onClose={closeDialogs} title="Cancel outgoing payment" variant="danger" confirmLabel="Cancel payment"
+        message={`Remove this payment and its planned installments?${dialogError ? ` Error: ${dialogError}` : ''}`}
+        loading={cancelMutation.isPending} onConfirm={() => cancelMutation.mutate()}
+      />
+      {editing && <EditDialog payment={payment} locked={hasPaid} loading={editMutation.isPending} error={dialogError} onClose={closeDialogs} onSubmit={(v) => editMutation.mutate(v)} />}
       <PayDialog
+        key={paying?.id ?? 'none'}
         installment={paying} currency={currency} loading={payMutation.isPending} error={dialogError} onClose={closeDialogs}
         onSubmit={(date) => paying && payMutation.mutate({ installment: paying, date })}
       />
@@ -287,7 +325,7 @@ function PayDialog({ installment, currency, loading, error, onClose, onSubmit }:
   installment: OutgoingInstallmentItem | null; currency: 'IDR' | 'USD'; loading: boolean; error: string | null
   onClose: () => void; onSubmit: (date: string) => void
 }) {
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10))
+  const [date, setDate] = useState(new Date().toLocaleDateString('en-CA'))
   return (
     <BaseModal open={!!installment} onClose={onClose} size="sm">
       <ModalHeader title="Mark installment as paid" onClose={onClose} />
@@ -300,6 +338,43 @@ function PayDialog({ installment, currency, loading, error, onClose, onSubmit }:
       <ModalFooter>
         <Button variant="secondary" size="sm" onClick={onClose} disabled={loading}>Cancel</Button>
         <Button variant="primary" size="sm" loading={loading} disabled={!date} onClick={() => onSubmit(date)}>Mark paid</Button>
+      </ModalFooter>
+    </BaseModal>
+  )
+}
+
+function EditDialog({ payment, locked, loading, error, onClose, onSubmit }: {
+  payment: OutgoingPaymentItem; locked: boolean; loading: boolean; error: string | null
+  onClose: () => void; onSubmit: (v: { amount?: number; currency?: string; notes: string | null }) => void
+}) {
+  const [amount, setAmount] = useState(payment.amount)
+  const [currency, setCurrency] = useState(payment.currency)
+  const [notes, setNotes] = useState(payment.notes ?? '')
+  const valid = locked || (Number(amount) > 0 && /^\d+(\.\d{1,2})?$/.test(amount))
+  return (
+    <BaseModal open onClose={onClose} size="sm">
+      <ModalHeader title="Edit outgoing payment" onClose={onClose} />
+      <ModalBody>
+        <div className="space-y-3 text-[13px]">
+          {locked && <p className="text-[#7a8fa3]">An installment is already paid, so only the notes can change.</p>}
+          <label className="block">Amount
+            <input type="number" min="0" step="0.01" value={amount} disabled={locked} onChange={(e) => setAmount(e.target.value)} className="w-full p-2 border rounded-md mt-1" />
+          </label>
+          <label className="block">Currency
+            <select value={currency} disabled={locked} onChange={(e) => setCurrency(e.target.value)} className="w-full p-2 border rounded-md mt-1">
+              <option value="IDR">IDR</option><option value="USD">USD</option>
+            </select>
+          </label>
+          <label className="block">Notes
+            <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} className="w-full p-2 border rounded-md mt-1" />
+          </label>
+          {error && <p role="alert" className="text-[#8c1f1f]">{error}</p>}
+        </div>
+      </ModalBody>
+      <ModalFooter>
+        <Button variant="secondary" size="sm" onClick={onClose} disabled={loading}>Close</Button>
+        <Button variant="primary" size="sm" loading={loading} disabled={!valid}
+          onClick={() => onSubmit({ ...(locked ? {} : { amount: Number(amount), currency }), notes: notes.trim() || null })}>Save changes</Button>
       </ModalFooter>
     </BaseModal>
   )
@@ -323,7 +398,7 @@ function InstallmentForm({
   const queryClient = useQueryClient()
   const { success, error: toastError } = useToast()
   const [amount, setAmount] = useState<string>('')
-  const [dueDate, setDueDate] = useState<string>(new Date().toISOString().slice(0, 10))
+  const [dueDate, setDueDate] = useState<string>(new Date().toLocaleDateString('en-CA'))
   const [paymentDate, setPaymentDate] = useState<string>('') // optional — empty = only planned
   const [notes, setNotes] = useState<string>('')
 

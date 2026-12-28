@@ -19,12 +19,12 @@ import { useToast } from '@/context/ToastContext'
 import { useVoucherPermissions } from '@/hooks/useVoucherPermissions'
 import { apiErrorMessage } from '@/lib/api/errorMessage'
 import { createVoucher, updateVoucher, fetchVoucherDetail } from '@/lib/api/voucher'
-import { fetchInvoiceList } from '@/lib/api/invoice'
+import { fetchInvoiceList, fetchInvoiceDetail } from '@/lib/api/invoice'
 import { fetchPaymentList } from '@/lib/api/payment'
 import { fetchPolicyList } from '@/lib/api/policy'
 import { fetchOutgoingPaymentList } from '@/lib/api/outgoingPayment'
 import { fetchBankList } from '@/lib/api/bank'
-import { OFFICE_KINDS, asOfficePaper, isOfficeKind, officeKindOf, officeNumberError, type OfficeKind } from '@/lib/voucherKinds'
+import { OFFICE_KINDS, asOfficePaper, isOfficeKind } from '@/lib/voucherKinds'
 import { buildPaymentVoucherPaper } from '@/lib/finance-documents/papers'
 import {
   EMPTY_VOUCHER_FORM, buildVoucherPayload, voucherFormErrors, voucherToForm, EDITABLE_VOUCHER_STATUSES, type VoucherFormValues,
@@ -43,19 +43,16 @@ export function VoucherFormClient({ id }: { id?: string }) {
   const [loaded, setLoaded] = useState(!editing)
 
   const set = <K extends keyof VoucherFormValues>(k: K, v: VoucherFormValues[K]) => setValues((p) => ({ ...p, [k]: v }))
-  const [chosenKind, setChosenKind] = useState<OfficeKind | ''>('')
-  const office = editing ? officeKindOf(values.voucherNumber) : chosenKind
-  const errors = useMemo(() => {
-    const found = voucherFormErrors(values)
-    const numberError = office ? officeNumberError(office, values.voucherNumber) : undefined
-    return numberError ? { ...found, voucherNumber: numberError } : found
-  }, [values, office])
+  const office = isOfficeKind(values.type) ? values.type : ''
+  const errors = useMemo(() => voucherFormErrors(values), [values])
   const type = values.type as VoucherType | ''
 
   const existing = useQuery({ queryKey: ['voucher-detail', id], queryFn: () => fetchVoucherDetail(id as string), enabled: editing })
   useEffect(() => { if (existing.data && !loaded) { setValues(voucherToForm(existing.data)); setLoaded(true) } }, [existing.data, loaded])
 
   const invoices = useQuery({ queryKey: ['voucher-invoices'], queryFn: () => fetchInvoiceList({ limit: 100 }), enabled: type === 'PREMIUM_INSURED' })
+  // The list has no balance due; the preview needs it, like the backend.
+  const invoiceDetail = useQuery({ queryKey: ['voucher-invoice', values.invoiceId], queryFn: () => fetchInvoiceDetail(values.invoiceId), enabled: type === 'PREMIUM_INSURED' && !!values.invoiceId })
   const payments = useQuery({
     queryKey: ['voucher-invoice-payments', values.invoiceId],
     queryFn: () => fetchPaymentList(values.invoiceId), enabled: type === 'PREMIUM_INSURED' && !!values.invoiceId,
@@ -72,9 +69,13 @@ export function VoucherFormClient({ id }: { id?: string }) {
   const selectedBank = banks.data?.data.find((b) => b.id === values.bankId)
   const selectedInvoice = invoices.data?.items.find((i) => i.id === values.invoiceId)
 
-  // The backend fills currency/amount from the linked outgoing installment/payment when they are left empty — same here, for the preview only.
+  // The backend fills currency/amount from the linked documents when they are left empty — same here, for the preview only.
+  const selectedIncoming = payments.data?.data.find((p) => p.id === values.incomingPaymentId)
   const previewCurrency = values.currency || selectedPayment?.payment.currency || selectedInvoice?.currency
-  const previewAmount = values.amount.trim() || (type === 'PREMIUM_INSURANCE' ? (selectedInstallment?.amount ?? selectedPayment?.payment.amount) : undefined)
+  const previewAmount = values.amount.trim() || (
+    type === 'PREMIUM_INSURANCE' ? (selectedInstallment?.amount ?? selectedPayment?.payment.amount)
+    : type === 'PREMIUM_INSURED' ? String(selectedIncoming?.paidAmount ?? invoiceDetail.data?.balanceDue ?? selectedInvoice?.grandTotal ?? '') || undefined
+    : undefined)
 
   const paper = asOfficePaper(buildPaymentVoucherPaper({
     voucherNumber: values.voucherNumber, voucherDate: values.voucherDate,
@@ -85,7 +86,7 @@ export function VoucherFormClient({ id }: { id?: string }) {
 
   const save = useMutation({
     mutationFn: () => {
-      const payload = buildVoucherPayload(values)
+      const payload = buildVoucherPayload(values, editing)
       return editing ? updateVoucher(id as string, payload) : createVoucher(payload)
     },
     onSuccess: (v) => {
@@ -120,30 +121,20 @@ export function VoucherFormClient({ id }: { id?: string }) {
         <FormSection title="Voucher" columns={2}>
           <FormField label="Type" required error={err('type')} className="col-span-2">
             <Select
-              placeholder="Select voucher type" value={office || values.type} disabled={editing} error={!!err('type')}
+              placeholder="Select voucher type" value={values.type} disabled={editing} error={!!err('type')}
               onChange={(e) => {
-                const picked = e.target.value
-                const kind = isOfficeKind(picked) ? picked : ''
-                setChosenKind(kind)
+                const picked = e.target.value as VoucherType | ''
                 setSubmitted(false)
-                setValues({
-                  ...EMPTY_VOUCHER_FORM,
-                  type: kind ? OFFICE_KINDS[kind].apiType : picked as VoucherType | '',
-                  currency: kind ? 'IDR' : EMPTY_VOUCHER_FORM.currency,
-                  voucherNumber: kind || office ? '' : values.voucherNumber,
-                  voucherDate: values.voucherDate,
-                })
+                setPolicyId('')
+                setValues({ ...EMPTY_VOUCHER_FORM, type: picked, currency: isOfficeKind(picked) ? 'IDR' : '', voucherDate: values.voucherDate })
               }}
-              options={[
-                ...VOUCHER_TYPES.map((t) => ({ value: t as string, label: VOUCHER_TYPE_LABELS[t] })),
-                ...Object.entries(OFFICE_KINDS).map(([value, k]) => ({ value, label: k.label })),
-              ]}
+              options={VOUCHER_TYPES.map((t) => ({ value: t, label: VOUCHER_TYPE_LABELS[t] }))}
             />
           </FormField>
           <div data-sync="voucher" className="contents">
-            <FormField label="Voucher No." required={!!office} error={err('voucherNumber')}
-              hint={office ? `Type it in, format 001/${OFFICE_KINDS[office].code}/MM-YYYY` : 'Leave empty to generate NNN/PV-PPMI/MM/YYYY automatically'}>
-              <Input value={values.voucherNumber} onChange={(e) => set('voucherNumber', e.target.value)} placeholder={office ? `001/${OFFICE_KINDS[office].code}/MM-YYYY` : 'Automatic'} maxLength={50} />
+            <FormField label="Voucher No." error={err('voucherNumber')}
+              hint={`Leave empty to generate ${office ? `NNN/${OFFICE_KINDS[office].code}/MM-YYYY` : 'NNN/PV-PPMI/MM/YYYY'} automatically`}>
+              <Input value={values.voucherNumber} onChange={(e) => set('voucherNumber', e.target.value)} placeholder="Automatic" maxLength={50} />
             </FormField>
             <FormField label="Date" hint="Empty = today (Jakarta)">
               <Input type="date" value={values.voucherDate} onChange={(e) => set('voucherDate', e.target.value)} />
@@ -156,7 +147,7 @@ export function VoucherFormClient({ id }: { id?: string }) {
             <FormField label="Invoice" required error={err('invoiceId')} className="col-span-2">
               <Select
                 placeholder={invoices.isLoading ? 'Loading invoices…' : 'Select invoice'} value={values.invoiceId} error={!!err('invoiceId')}
-                onChange={(e) => setValues((p) => ({ ...p, invoiceId: e.target.value, incomingPaymentId: '' }))}
+                onChange={(e) => setValues((p) => ({ ...p, invoiceId: e.target.value, incomingPaymentId: '', amount: '', currency: '', payee: '' }))}
                 options={(invoices.data?.items ?? []).map((i) => ({ value: i.id, label: `${i.invoiceNumber}${i.vesselName ? ` — ${i.vesselName}` : ''}` }))}
               />
             </FormField>
@@ -164,7 +155,7 @@ export function VoucherFormClient({ id }: { id?: string }) {
               <Select
                 placeholder={values.invoiceId ? (payments.isLoading ? 'Loading payments…' : 'No payment selected') : 'Select an invoice first'}
                 value={values.incomingPaymentId} disabled={!values.invoiceId}
-                onChange={(e) => set('incomingPaymentId', e.target.value)}
+                onChange={(e) => setValues((p) => ({ ...p, incomingPaymentId: e.target.value, amount: '' }))}
                 options={(payments.data?.data ?? []).map((p) => ({ value: p.id, label: `${p.docNumber} — ${p.paidAmount}` }))}
               />
             </FormField>
@@ -184,14 +175,17 @@ export function VoucherFormClient({ id }: { id?: string }) {
               <Select
                 placeholder={policyId ? (outgoing.isLoading ? 'Loading…' : outgoingPayments.length ? 'Select outgoing payment' : 'No outgoing payment for this policy') : 'Select a policy first'}
                 value={values.outgoingPaymentId} disabled={!policyId} error={!!err('outgoingPaymentId')}
-                onChange={(e) => setValues((p) => ({ ...p, outgoingPaymentId: e.target.value, outgoingInstallmentId: '' }))}
-                options={outgoingPayments.map((o) => ({ value: o.payment.id, label: `${o.participant.insuranceCompany.name} — ${o.payment.currency} ${o.payment.amount}` }))}
+                onChange={(e) => setValues((p) => ({ ...p, outgoingPaymentId: e.target.value, outgoingInstallmentId: '', amount: '', currency: '', payee: '' }))}
+                options={[
+                  ...(!policyId && existing.data?.outgoingPayment ? [{ value: existing.data.outgoingPayment.id, label: `${existing.data.outgoingPayment.insurerName ?? 'Insurer'} — ${existing.data.outgoingPayment.currency} ${existing.data.outgoingPayment.amount}` }] : []),
+                  ...outgoingPayments.map((o) => ({ value: o.payment.id, label: `${o.participant.insuranceCompany.name} — ${o.payment.currency} ${o.payment.amount}` })),
+                ]}
               />
             </FormField>
             <FormField label="Installment (optional)" className="col-span-2">
               <Select
                 placeholder="Whole outgoing payment" value={values.outgoingInstallmentId} disabled={!selectedPayment}
-                onChange={(e) => set('outgoingInstallmentId', e.target.value)}
+                onChange={(e) => setValues((p) => ({ ...p, outgoingInstallmentId: e.target.value, amount: '' }))}
                 options={(selectedPayment?.payment.installments ?? []).map((i) => ({ value: i.id, label: `#${i.installmentOrder} — ${i.amount}${i.isPaid ? ' (paid)' : ''}` }))}
               />
             </FormField>
@@ -201,12 +195,12 @@ export function VoucherFormClient({ id }: { id?: string }) {
         {type && (
           <FormSection title="Payment" columns={2}>
             <div data-sync="voucher" className="contents">
-              <FormField label="Currency" required={type === 'GENERAL'} error={err('currency')}>
+              <FormField label="Currency" required={type === 'GENERAL' || !!office} error={err('currency')}>
                 <Select placeholder={type === 'GENERAL' ? 'Select currency' : 'From linked document'} value={values.currency} error={!!err('currency')}
                   onChange={(e) => set('currency', e.target.value as 'IDR' | 'USD' | '')} options={[{ value: 'IDR', label: 'IDR' }, { value: 'USD', label: 'USD' }]} />
               </FormField>
-              <FormField label="Amount" required={type === 'GENERAL'} error={err('amount')}
-                hint={type === 'GENERAL' ? 'Up to 2 decimals' : 'Empty = taken from the linked document by the backend'}>
+              <FormField label="Amount" required={type === 'GENERAL' || !!office} error={err('amount')}
+                hint={type === 'GENERAL' || office ? 'Up to 2 decimals' : 'Empty = taken from the linked document by the backend'}>
                 <Input inputMode="decimal" value={values.amount} onChange={(e) => set('amount', e.target.value)} placeholder="0.00" error={!!err('amount')} />
               </FormField>
               {!office && (
@@ -223,7 +217,7 @@ export function VoucherFormClient({ id }: { id?: string }) {
                   <Input type="date" value={values.dueDate} onChange={(e) => set('dueDate', e.target.value)} />
                 </FormField>
               )}
-              <FormField label="Description" required={type === 'GENERAL'} error={err('description')} className="col-span-2">
+              <FormField label="Description" required={type === 'GENERAL' || !!office} error={err('description')} className="col-span-2">
                 <Textarea rows={office ? 6 : 3} placeholder={office ? OFFICE_KINDS[office].example : undefined} value={values.description} onChange={(e) => set('description', e.target.value)} error={!!err('description')} />
               </FormField>
             </div>

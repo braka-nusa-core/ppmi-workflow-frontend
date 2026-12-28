@@ -40,12 +40,13 @@ export function FinanceMonitorClient() {
   const [groupBy, setGroupBy] = useState<ReportGroupBy>('week')
   const rangeProblem = validateReportRange(range.from, range.to)
 
-  const totalsQ = useQuery({ queryKey: ['finance-due-totals'], queryFn: () => fetchDuePayments({ status: 'ALL', limit: 1 }), enabled: canRead })
-  const upcomingQ = useQuery({ queryKey: ['finance-due-upcoming'], queryFn: () => fetchDuePayments({ status: 'UPCOMING', limit: 10 }), enabled: canRead })
+  const totalsQ = useQuery({ queryKey: ['finance-due-totals'], queryFn: () => fetchDuePayments({ status: 'ALL', limit: 1 }), enabled: canRead, refetchOnMount: 'always' })
+  const upcomingQ = useQuery({ queryKey: ['finance-due-upcoming'], queryFn: () => fetchDuePayments({ status: 'UPCOMING', limit: 10 }), enabled: canRead, refetchOnMount: 'always' })
   const reportQ = useQuery({
     queryKey: ['finance-report', range.from, range.to, groupBy],
     queryFn: () => fetchPaymentReport({ from: range.from, to: range.to, groupBy }),
     enabled: canRead && !rangeProblem,
+    refetchOnMount: 'always',
   })
 
   return (
@@ -69,6 +70,8 @@ export function FinanceMonitorClient() {
               )}
           </section>
 
+          <p className="text-[11px] text-[#7a8fa3] mb-4">Totals cover items with a due date only. Invoices or vouchers without one are not included.</p>
+
           <section className="card mb-4">
             <div className="card-header flex items-center justify-between">
               <h3 className="text-[13px] font-semibold text-[#18273a]">Upcoming due dates</h3>
@@ -79,7 +82,7 @@ export function FinanceMonitorClient() {
                 : upcomingQ.isError ? <ErrorState message="Failed to load upcoming payments" description={apiErrorMessage(upcomingQ.error, 'Please try again.')} onRetry={() => upcomingQ.refetch()} />
                 : upcomingQ.data!.items.length === 0 ? <p className="text-[12px] text-[#7a8fa3]">Nothing is due from today onward.</p>
                 : (<>
-                    <DueTable items={upcomingQ.data!.items} />
+                    <DueTable items={upcomingQ.data!.items} today={upcomingQ.data!.today} />
                     {upcomingQ.data!.total > upcomingQ.data!.items.length && <p className="text-[11px] text-[#7a8fa3] mt-2">Showing the next {upcomingQ.data!.items.length} of {upcomingQ.data!.total}.</p>}
                   </>)}
             </div>
@@ -108,7 +111,7 @@ export function FinanceMonitorClient() {
                           <th className="py-2 pr-3 font-semibold">Period</th>
                           <th className="py-2 pr-3 font-semibold text-right">Received from insured</th>
                           <th className="py-2 pr-3 font-semibold text-right">Paid to insurers</th>
-                          <th className="py-2 font-semibold text-right">General payments</th>
+                          <th className="py-2 font-semibold text-right">Office payments</th>
                         </tr>
                       </thead>
                       <tbody>

@@ -135,6 +135,7 @@ export interface PaymentDocument {
   receiptNumber?:      string
   bankName?:           string
   proofUrl?:           string
+  bankId?:             string
   amountInWords?:      string
   verifiedByName?:     string
   verifiedAt?:         string

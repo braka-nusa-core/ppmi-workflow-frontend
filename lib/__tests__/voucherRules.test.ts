@@ -1,3 +1,5 @@
+import { paymentEditChanges } from '@/lib/paymentEdit'
+import { dueItemHref } from '@/lib/financeMonitor'
 import { describe, expect, it } from 'vitest'
 import { EMPTY_VOUCHER_FORM, buildVoucherPayload, voucherFormErrors, voucherToForm, getVoucherActions, buildVoucherQuery, type VoucherFormValues } from '@/lib/adapters/voucher'
 import type { VoucherDocument } from '@/types/voucher'
@@ -77,5 +79,33 @@ describe('helpers', () => {
   it('buildVoucherQuery keeps only set filters', () => {
     expect(buildVoucherQuery({ type: 'GENERAL', q: ' x ', page: 2, limit: 10 })).toEqual({ type: 'GENERAL', q: 'x', page: 2, limit: 10 })
     expect(buildVoucherQuery({})).toEqual({})
+  })
+})
+
+describe('office vouchers and clearing on edit', () => {
+  it('PETTY_CASH needs no payee and can be marked paid', () => {
+    expect(voucherFormErrors(f({ type: 'PETTY_CASH', description: 'd', currency: 'IDR', amount: '10' }))).toEqual({})
+    expect(getVoucherActions({ type: 'PETTY_CASH', status: 'APPROVED', paidAt: null, createdById: 'm' }, { canUpdate: true, canDelete: true, canApprove: false, userId: 'm' }).canMarkPaid).toBe(true)
+  })
+  it('sends null for emptied fields only when editing', () => {
+    const v = f({ type: 'GENERAL', payee: 'P', description: 'd', currency: 'IDR', amount: '10' })
+    expect(buildVoucherPayload(v, true)).toMatchObject({ bankId: null, dueDate: null, signedByName: null })
+    expect(buildVoucherPayload(v)).not.toHaveProperty('bankId')
+  })
+})
+
+describe('due row links', () => {
+  const item = { kind: 'OUTGOING', reference: { outgoingPaymentId: 'o1', policyNumber: 'POL-1' } } as unknown as Parameters<typeof dueItemHref>[0]
+  it('opens the outgoing payment only when the policy is known', () => {
+    expect(dueItemHref(item, { 'POL-1': 'p1' })).toBe('/dashboard/outgoing-payment/o1?policyId=p1')
+    expect(dueItemHref(item)).toBeNull()
+  })
+})
+
+describe('payment edit', () => {
+  const before = { amount: '100', paidDate: '2026-12-01', paymentMethod: 'CASH', bankId: 'b1', receiptNumber: 'R1', notes: '' }
+  it('sends only what changed', () => {
+    expect(paymentEditChanges(before, before)).toEqual({})
+    expect(paymentEditChanges(before, { ...before, amount: '90.5', bankId: '' })).toEqual({ paidAmount: 90.5, bankId: '' })
   })
 })

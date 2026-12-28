@@ -99,6 +99,7 @@ export function mapPaymentDetail(item: BackendIncomingPayment): PaymentDocument 
     activity:            [],
     receiptNumber:       item.receiptNumber ?? undefined,
     bankName:            item.bank?.name ?? undefined,
+    bankId:              item.bankId ?? undefined,
     proofUrl:            item.proofOfPaymentUrl ?? undefined,
     amountInWords:       item.amountInWords ?? undefined,
     verifiedByName:      item.verifiedBy?.fullname ?? undefined,

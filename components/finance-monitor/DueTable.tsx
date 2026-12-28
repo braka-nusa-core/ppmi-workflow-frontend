@@ -1,12 +1,16 @@
 'use client'
 
 import Link from 'next/link'
+import { useQuery } from '@tanstack/react-query'
+import { fetchPolicyList } from '@/lib/api/policy'
 import { dueItemHref, dueItemLabel, money, KIND_LABEL } from '@/lib/financeMonitor'
 import { formatDate } from '@/lib/format'
 import type { DueItem } from '@/types/finance'
 
 /** Rows of GET /finance/due-payments. Amounts are the backend's exact strings (never rounded here). */
-export function DueTable({ items }: { items: DueItem[] }) {
+export function DueTable({ items, today }: { items: DueItem[]; today?: string }) {
+  const policies = useQuery({ queryKey: ['policy-list', 'due-links'], queryFn: () => fetchPolicyList({ pageSize: 100 }), enabled: items.some((i) => i.kind === 'OUTGOING') })
+  const policyIds = Object.fromEntries((policies.data?.data ?? []).map((p) => [p.policyNumber, p.id]))
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-[12px]">
@@ -22,12 +26,13 @@ export function DueTable({ items }: { items: DueItem[] }) {
         </thead>
         <tbody>
           {items.map((i) => {
-            const href = dueItemHref(i)
+            const href = dueItemHref(i, policyIds)
             return (
               <tr key={`${i.sourceType}-${i.sourceId}`} className="border-t border-[#edf1f5] align-top">
                 <td className="py-2 pr-3 whitespace-nowrap">
                   {formatDate(i.dueDate)}
                   {i.isOverdue && <span className="block text-[11px] text-[#8c1f1f]">{i.daysOverdue} day{i.daysOverdue === 1 ? '' : 's'} overdue</span>}
+                  {!!today && i.dueDate.slice(0, 10) === today && <span className="block text-[11px] text-[#7a5000]">Due today</span>}
                 </td>
                 <td className="py-2 pr-3">{KIND_LABEL[i.kind]}</td>
                 <td className="py-2 pr-3">{href ? <Link href={href} className="text-[#123d6b] hover:underline">{dueItemLabel(i)}</Link> : dueItemLabel(i)}</td>

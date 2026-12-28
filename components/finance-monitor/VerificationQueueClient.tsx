@@ -31,12 +31,12 @@ function Section({ title, count, shown, limit, action, children }: { title: stri
 
 /** GET /finance/verification-queue — what waits for Direktur, oldest first. */
 export function VerificationQueueClient() {
-  const { canRead } = usePaymentPermissions()
-  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['finance-verification-queue'], queryFn: fetchVerificationQueue, enabled: canRead })
+  const { canRead, userId } = usePaymentPermissions()
+  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['finance-verification-queue'], queryFn: fetchVerificationQueue, enabled: canRead, refetchOnMount: 'always' })
 
   return (
     <div className="page-container">
-      <PageHeader title="Verification Queue" description="Payments to verify, refund/delete requests and vouchers waiting for approval" breadcrumbs={[{ label: 'Finance' }, { label: 'Verification' }]} />
+      <PageHeader title="Verification Queue" description="Payments to verify, refund/delete requests and vouchers waiting for approval, oldest first" breadcrumbs={[{ label: 'Finance' }, { label: 'Verification' }]} />
       {!canRead ? (
         <p role="alert" className="text-[13px] text-[#8c1f1f]">You do not have permission to view finance data (payment:read).</p>
       ) : isLoading ? <LoadingSkeleton />
@@ -48,6 +48,10 @@ export function VerificationQueueClient() {
                 {data!.incomingPayments.map((p) => (
                   <li key={p.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
                     <Link href={`/dashboard/payment/${p.id}`} className="text-[#123d6b] hover:underline">{p.receiptNumber ?? 'Payment'} · {p.invoiceNumber}</Link>
+                    {!!userId && p.recordedById === userId && <span className="text-[11px] text-[#7a5000]">Recorded by you</span>}
+                    {p.proofOfPaymentUrl
+                      ? <a href={p.proofOfPaymentUrl} target="_blank" rel="noopener noreferrer" className="text-[11px] text-[#123d6b] hover:underline">View proof</a>
+                      : <span className="text-[11px] text-[#7a8fa3]">No proof</span>}
                     <span className="text-[#7a8fa3]">{p.billToName ?? '—'} · {p.paymentDate ? formatDate(p.paymentDate) : '—'}</span>
                     <span className="tabular-nums font-medium">{money(p.amount, p.currency)}</span>
                   </li>
@@ -66,7 +70,9 @@ export function VerificationQueueClient() {
                   return (
                     <li key={r.id} className="py-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-medium">{APPROVAL_ACTION_LABEL[r.action]} — {target}</span>
+                        <span className="font-medium">
+                          {APPROVAL_ACTION_LABEL[r.action]} — {inc ? <Link href={`/dashboard/invoice/${inc.invoiceId}`} className="text-[#123d6b] hover:underline">{target}</Link> : target}
+                        </span>
                         <span className="tabular-nums">{amount}</span>
                       </div>
                       <p className="text-[11px] text-[#7a8fa3] whitespace-pre-wrap">{formatDate(r.createdAt)} · {r.reason}</p>

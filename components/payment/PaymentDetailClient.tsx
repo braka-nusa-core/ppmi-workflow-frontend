@@ -1,5 +1,8 @@
 'use client'
 
+import { ConfirmDialog } from '@/components/modal/ConfirmDialog'
+import { PaymentEditDialog } from '@/components/payment/PaymentEditDialog'
+import { refreshFinance } from '@/lib/refreshFinance'
 import Link from 'next/link'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -30,7 +33,7 @@ export function PaymentDetailClient({ id }: Props) {
   const qc = useQueryClient()
   const { success, error: toastError } = useToast()
   const perms = usePaymentPermissions()
-  const [dialog, setDialog] = useState<'refund' | 'delete' | 'reject' | null>(null)
+  const [dialog, setDialog] = useState<'refund' | 'delete' | 'reject' | 'verify' | 'edit' | null>(null)
   const [dialogError, setDialogError] = useState<string | null>(null)
 
   const { data: payment, isLoading, isError, refetch } = useQuery({
@@ -45,10 +48,7 @@ export function PaymentDetailClient({ id }: Props) {
   })
 
   const refreshAll = () => {
-    qc.invalidateQueries({ queryKey: ['payment-detail', id] })
-    qc.invalidateQueries({ queryKey: ['payment-list'] })
-    qc.invalidateQueries({ queryKey: ['invoice-detail'] })
-    qc.invalidateQueries({ queryKey: ['payment-approvals'] })
+    refreshFinance(qc)
   }
   const closeDialog = () => { setDialog(null); setDialogError(null) }
 
@@ -72,7 +72,7 @@ export function PaymentDetailClient({ id }: Props) {
   const verifyMutation = useMutation({
     mutationFn: (v: { status: 'VERIFIED' | 'REJECTED'; notes?: string }) => verifyPayment(id, v.status, v.notes),
     onSuccess: (_d, v) => { refreshAll(); closeDialog(); success(v.status === 'VERIFIED' ? 'Payment Verified' : 'Payment Rejected', 'Verification saved.') },
-    onError: (e) => { const m = apiErrorMessage(e, 'Could not save the verification.'); if (dialog) setDialogError(m); else toastError('Verification Failed', m) },
+    onError: (e) => { const m = apiErrorMessage(e, 'Could not save the verification.'); refreshAll(); if (dialog === 'reject') setDialogError(m); else { closeDialog(); toastError('Verification Failed', m) } },
   })
 
   if (isLoading) return <div className="flex items-center justify-center h-64"><LoadingSkeleton /></div>
@@ -172,10 +172,12 @@ export function PaymentDetailClient({ id }: Props) {
                 {payment.verifiedByName && <span className="text-[12px] text-[#7a8fa3]">by {payment.verifiedByName}{payment.verifiedAt ? ` · ${formatDate(payment.verifiedAt)}` : ''}</span>}
               </div>
               {payment.verificationNotes && <p className="text-[12px] text-[#18273a] mt-2 whitespace-pre-wrap">{payment.verificationNotes}</p>}
+              {payment.verificationStatus === 'REJECTED' && (
+                <p className="text-[12px] text-[#8c1f1f] mt-2">This payment still counts as paid on the invoice. If it is wrong, use Edit Payment to correct it, or request its deletion.</p>
+              )}
               {canVerify && (
                 <div className="flex gap-2 mt-3">
-                  <Button variant="primary" size="sm" icon={<ShieldCheck size={13} />} loading={verifyMutation.isPending && !dialog}
-                    onClick={() => verifyMutation.mutate({ status: 'VERIFIED' })}>Verify</Button>
+                  <Button variant="primary" size="sm" icon={<ShieldCheck size={13} />} onClick={() => setDialog('verify')}>Verify</Button>
                   <Button variant="secondary" size="sm" icon={<ShieldX size={13} />} onClick={() => setDialog('reject')}>Reject</Button>
                 </div>
               )}
@@ -200,6 +202,7 @@ export function PaymentDetailClient({ id }: Props) {
               <div className="flex flex-wrap gap-2">
                 {perms.canUpdate && (
                   <>
+                    <Button variant="secondary" size="sm" disabled={!!payment.pendingApproval} onClick={() => setDialog('edit')}>Edit Payment</Button>
                     <Button variant="secondary" size="sm" icon={<Upload size={13} />} loading={proofMutation.isPending}
                       onClick={() => document.getElementById('proof-input')?.click()}>Upload Proof</Button>
                     <input id="proof-input" type="file" accept="application/pdf,image/*" className="hidden"
@@ -250,9 +253,21 @@ export function PaymentDetailClient({ id }: Props) {
               {proofMutation.isPending ? (
                 <div className="py-8 text-center text-[#7a8fa3]">Uploading...</div>
               ) : (
-                <div className="flex flex-col items-center justify-center py-8 border-2 border-dashed border-[#d5e3ef] rounded-lg">
-                  <Upload size={24} className="text-[#7a8fa3] mb-2" />
-                  <p className="text-[12px] text-[#7a8fa3]">Drop proof file here or click Upload Proof</p>
+                <div className="space-y-3">
+                  {payment.proofUrl ? (
+                    <a href={payment.proofUrl} target="_blank" rel="noopener noreferrer" className="text-[13px] font-medium text-[#123d6b] hover:underline">View uploaded proof</a>
+                  ) : <p className="text-[12px] text-[#7a8fa3]">No proof uploaded yet.</p>}
+                  {perms.canUpdate && (
+                    <div
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) proofMutation.mutate(f) }}
+                      onClick={() => document.getElementById('proof-input')?.click()}
+                      className="flex flex-col items-center justify-center py-6 border-2 border-dashed border-[#d5e3ef] rounded-lg cursor-pointer"
+                    >
+                      <Upload size={20} className="text-[#7a8fa3] mb-2" />
+                      <p className="text-[12px] text-[#7a8fa3]">Drop a PDF or image here, or click to {payment.proofUrl ? 'replace' : 'upload'}</p>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -260,6 +275,15 @@ export function PaymentDetailClient({ id }: Props) {
         </div>
       </div>
 
+      {dialog === 'edit' && (
+        <PaymentEditDialog payment={payment} onClose={closeDialog}
+          onSaved={() => { refreshAll(); closeDialog(); success('Payment Updated', 'Changes saved.') }} />
+      )}
+      <ConfirmDialog
+        open={dialog === 'verify'} onClose={closeDialog} title="Verify payment" confirmLabel="Verify"
+        message={`Verify ${formatCurrency(payment.paidAmount, payment.currency)} for invoice ${payment.invoiceNumber}? Amount, date, bank and receipt number are locked afterwards.`}
+        loading={verifyMutation.isPending} onConfirm={() => verifyMutation.mutate({ status: 'VERIFIED' })}
+      />
       <ReasonDialog
         open={dialog === 'refund'} onClose={closeDialog} title="Request Refund" submitLabel="Submit request"
         description="The payment is NOT refunded yet — Direktur must approve this request."
@@ -274,7 +298,7 @@ export function PaymentDetailClient({ id }: Props) {
       />
       <ReasonDialog
         open={dialog === 'reject'} onClose={closeDialog} title="Reject Payment" label="Notes" submitLabel="Reject" variant="danger"
-        description="Explain why this payment is rejected. The recorder can correct it and it returns to pending."
+        description="Explain why this payment is rejected. It still counts as paid on the invoice until it is deleted or corrected."
         loading={verifyMutation.isPending} error={dialog === 'reject' ? dialogError : null}
         onSubmit={(n) => verifyMutation.mutate({ status: 'REJECTED', notes: n })}
       />

@@ -35,7 +35,12 @@ export const LINKS_BY_TYPE: Record<VoucherType, ('invoiceId' | 'incomingPaymentI
   PREMIUM_INSURED: ['invoiceId', 'incomingPaymentId'],
   PREMIUM_INSURANCE: ['outgoingPaymentId', 'outgoingInstallmentId'],
   GENERAL: [],
+  OPERATIONAL: [],
+  PETTY_CASH: [],
 }
+
+/** Types outside the premium flow: typed by hand, and marked as paid once approved. */
+export const OFFICE_TYPES: readonly VoucherType[] = ['GENERAL', 'OPERATIONAL', 'PETTY_CASH']
 
 export interface VoucherFormValues {
   type: VoucherType | ''
@@ -67,14 +72,14 @@ export function voucherFormErrors(v: VoucherFormValues): Partial<Record<keyof Vo
   if (v.type === 'PREMIUM_INSURED' && !v.invoiceId) e.invoiceId = 'Invoice is required for a Premium — Insured voucher'
   if (v.type === 'PREMIUM_INSURED' && v.incomingPaymentId && !v.invoiceId) e.incomingPaymentId = 'Select the invoice first'
   if (v.type === 'PREMIUM_INSURANCE' && !v.outgoingPaymentId) e.outgoingPaymentId = 'Outgoing payment is required for a Premium — Insurance voucher'
-  if (v.type === 'GENERAL') {
-    if (!v.payee.trim()) e.payee = 'Payee is required for a General voucher'
-    if (!v.description.trim()) e.description = 'Description is required for a General voucher'
-    if (!v.currency) e.currency = 'Currency is required for a General voucher'
-    if (!v.amount.trim()) e.amount = 'Amount is required for a General voucher'
-  } else if (v.dueDate) {
-    e.dueDate = 'Only a General voucher can have a due date'
+  if (OFFICE_TYPES.includes(v.type)) {
+    const name = v.type === 'GENERAL' ? 'General' : v.type === 'OPERATIONAL' ? 'Operational' : 'Petty Cash'
+    if (v.type === 'GENERAL' && !v.payee.trim()) e.payee = 'Payee is required for a General voucher'
+    if (!v.description.trim()) e.description = `Description is required for a ${name} voucher`
+    if (!v.currency) e.currency = `Currency is required for a ${name} voucher`
+    if (!v.amount.trim()) e.amount = `Amount is required for a ${name} voucher`
   }
+  if (v.type !== 'GENERAL' && v.dueDate) e.dueDate = 'Only a General voucher can have a due date'
   if (v.amount.trim()) {
     try { toMoneyString(v.amount) } catch (err) { e.amount = (err as Error).message }
   }
@@ -84,7 +89,7 @@ export function voucherFormErrors(v: VoucherFormValues): Partial<Record<keyof Vo
 const nz = (s: string): string | undefined => (s.trim() ? s.trim() : undefined)
 
 /** Form → request body. Only the links allowed for the type are sent; empty optional fields are omitted. */
-export function buildVoucherPayload(v: VoucherFormValues): VoucherPayload & { type: VoucherType } {
+export function buildVoucherPayload(v: VoucherFormValues, editing = false): VoucherPayload & { type: VoucherType } {
   const errors = voucherFormErrors(v)
   const first = Object.values(errors)[0]
   if (first) throw new Error(first)
@@ -105,6 +110,15 @@ export function buildVoucherPayload(v: VoucherFormValues): VoucherPayload & { ty
   if (allowed.has('outgoingInstallmentId') && v.outgoingInstallmentId) p.outgoingInstallmentId = v.outgoingInstallmentId
   if (nz(v.signedByName)) p.signedByName = v.signedByName.trim()
   if (nz(v.acknowledgedByName)) p.acknowledgedByName = v.acknowledgedByName.trim()
+  // PATCH keeps whatever is not sent, so a field the user emptied must be sent as null.
+  if (editing) {
+    if (!v.bankId) p.bankId = null
+    if (!nz(v.description)) p.description = null
+    if (!nz(v.payee)) p.payee = null
+    if (!nz(v.signedByName)) p.signedByName = null
+    if (!nz(v.acknowledgedByName)) p.acknowledgedByName = null
+    if (type === 'GENERAL' && !v.dueDate) p.dueDate = null
+  }
   return p
 }
 
@@ -133,7 +147,7 @@ export function getVoucherActions(
     canSubmit:   perms.canUpdate && editable,
     canDelete:   perms.canDelete && editable,
     canDecide:   perms.canApprove && v.status === 'WAITING_APPROVAL' && !isMaker,
-    canMarkPaid: perms.canUpdate && v.type === 'GENERAL' && v.status === 'APPROVED' && !v.paidAt,
+    canMarkPaid: perms.canUpdate && OFFICE_TYPES.includes(v.type) && v.status === 'APPROVED' && !v.paidAt,
     isMaker,
   }
 }

@@ -1,5 +1,6 @@
 'use client'
 
+import { refreshFinance } from '@/lib/refreshFinance'
 import Link from 'next/link'
 import { apiErrorMessage } from '@/lib/api/errorMessage'
 import { useEffect, useMemo }         from 'react'
@@ -107,6 +108,7 @@ export function PaymentCreateClient() {
         notes:           data.notes || undefined,
       }),
     onSuccess: (payment) => {
+      refreshFinance(queryClient)
       queryClient.invalidateQueries({ queryKey: ['payment-list'] })
       queryClient.invalidateQueries({ queryKey: ['invoice-list'] })
       if (invoiceIdParam) {
