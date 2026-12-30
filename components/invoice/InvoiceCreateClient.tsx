@@ -1,5 +1,6 @@
 'use client'
 
+import { isFullyInvoiced, isSlotTakenError } from '@/lib/invoiceSlots'
 import { useState, useEffect } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useForm } from 'react-hook-form'
@@ -52,7 +53,7 @@ export function InvoiceCreateClient() {
   })
 
   // Fetch draft (prefilled from backend)
-  const { data: draft, isLoading: loadingDraft } = useQuery({
+  const { data: draft, isLoading: loadingDraft, error: draftError } = useQuery({
     queryKey: ['invoice-draft', requestInvoiceId, vesselChoice],
     queryFn: () => fetchInvoiceDraft(requestInvoiceId, vesselChoice || undefined),
     enabled: !!requestInvoiceId,
@@ -125,6 +126,17 @@ export function InvoiceCreateClient() {
   const onSubmit = (data: CreateInvoiceFormData) => {
     setApiError(null)
     createMutation.mutate(data)
+  }
+
+  // Opened directly for a request whose vessels are all invoiced: offer no second form.
+  if (requestInvoiceId && ((draft && isFullyInvoiced(draft)) || isSlotTakenError(draftError))) {
+    return (
+      <div className="page-container">
+        <PageHeader title="New Invoice" breadcrumbs={[{ label: 'Invoice', href: '/dashboard/invoice' }, { label: 'New' }]} />
+        <p className="text-sm text-[#4a5a6a]">This request for invoice already has its invoice.</p>
+        <Button variant="secondary" className="mt-3" onClick={() => router.push('/dashboard/invoice/new')}>Choose another request</Button>
+      </div>
+    )
   }
 
   if (!requestInvoiceId) {

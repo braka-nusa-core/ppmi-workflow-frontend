@@ -6,6 +6,7 @@
 
 'use client'
 
+import { HmVoyageTypePanel } from '@/components/hm/HmVoyageTypePanel'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ArrowLeft, Pencil, PlusCircle } from 'lucide-react'
@@ -47,6 +48,8 @@ export function HmQuotationClient({ initialId }: { initialId?: string }) {
   const clientsQ = useClients()
   const typesQ = useInsuranceTypes()
   const target = useQuotation(initialId)
+  // The saved quotation (also right after the first save), for fields that live outside the paper.
+  const savedQ = useQuotation(saved?.id)
   const hmType = typesQ.data?.find((t) => t.code === 'HM' && !t.deletedAt)
 
   const ctxRef = useRef(ctx); ctxRef.current = ctx
@@ -125,6 +128,10 @@ export function HmQuotationClient({ initialId }: { initialId?: string }) {
       <ClientPrefillNotice state={prefillState} />
       <HmContextPanel ctx={ctx} onChange={onCtxChange} saved={saved} clients={clientsQ.data} clientsFailed={clientsQ.isError}
         insuranceTypes={typesQ.data?.filter((t) => !t.deletedAt)} typesLoading={typesQ.isLoading} hmType={hmType} selectedClient={selectedClient} />
+
+      {savedQ.data
+        ? <HmVoyageTypePanel quotation={savedQ.data} canEdit={can('quotation', 'update') && isStatusEditable(savedQ.data.status)} />
+        : <p className="text-xs text-gray-500">Voyage Type can be set after the quotation is saved.</p>}
 
       <HmEditorContext.Provider value={{ clientId: ctx.clientId, pick }}>
         <TemplateWorkspace module={module} initialId={initialId} clientPrefill={prefill} onSaved={onSaved} onNew={startOver} />

@@ -40,7 +40,7 @@ interface Props {
  * button that would just 403/400.
  */
 export function PniWorkflowActions({ quotationId, status, technicalUnit, onActionSuccess }: Props) {
-  const { user, can } = useAuth()
+  const { user, can, isSupervisorTeknik } = useAuth()
   const { success, error: toastError } = useToast()
   const [openAction, setOpenAction] = useState<string | null>(null)
   const [note, setNote] = useState('')
@@ -55,7 +55,8 @@ export function PniWorkflowActions({ quotationId, status, technicalUnit, onActio
   const insuranceRevision   = useInsuranceRevisionQuotation(quotationId)
 
   const isOwnUnit = isTechnicalUnitOwner({ technicalUnit }, user)
-  const isSupervisor = Boolean(user?.isSuperAdmin) || can('quotation', 'approve')
+  // The backend requires the Supervisor Teknik unit as well as the permission.
+  const isSupervisor = Boolean(user?.isSuperAdmin) || (can('quotation', 'approve') && isSupervisorTeknik())
 
   function closePanel() {
     setOpenAction(null)
@@ -79,7 +80,8 @@ export function PniWorkflowActions({ quotationId, status, technicalUnit, onActio
     })
   }
 
-  const NotePanel = ({ label, onConfirm, loading }: { label: string; onConfirm: () => void; loading: boolean }) => (
+  // A render function, not a component: a component declared here is re-mounted on every keystroke and loses focus.
+  const notePanel = ({ label, onConfirm, loading }: { label: string; onConfirm: () => void; loading: boolean }) => (
     <div className="flex flex-col gap-2 pt-2 border-t border-[#edf1f5] mt-2">
       <Textarea placeholder="Optional note…" rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
       <div className="flex gap-2 justify-end">
@@ -103,13 +105,8 @@ export function PniWorkflowActions({ quotationId, status, technicalUnit, onActio
               {status === 'REVISION' ? 'Resubmit for Approval' : 'Submit for Approval'}
             </Button>
           ) : (
-            <NotePanel
-              label="Confirm Submit"
-              loading={submit.isPending}
-              onConfirm={() =>
-                run('submit', submit, (note ? { note } : undefined) as never, 'Quotation submitted for approval')
-              }
-            />
+            notePanel({ label: "Confirm Submit", loading: submit.isPending, onConfirm: () =>
+                run('submit', submit, (note ? { note } : undefined) as never, 'Quotation submitted for approval') })
           )}
         </div>
       )}
@@ -124,13 +121,13 @@ export function PniWorkflowActions({ quotationId, status, technicalUnit, onActio
             </div>
           )}
           {openAction === 'approve' && (
-            <NotePanel label="Confirm Approve" loading={approve.isPending} onConfirm={() => run('approve', approve, (note ? { note } : undefined) as never, 'Quotation approved')} />
+            notePanel({ label: "Confirm Approve", loading: approve.isPending, onConfirm: () => run('approve', approve, (note ? { note } : undefined) as never, 'Quotation approved') })
           )}
           {openAction === 'reject' && (
-            <NotePanel label="Confirm Reject" loading={reject.isPending} onConfirm={() => run('reject', reject, (note ? { note } : undefined) as never, 'Quotation rejected')} />
+            notePanel({ label: "Confirm Reject", loading: reject.isPending, onConfirm: () => run('reject', reject, (note ? { note } : undefined) as never, 'Quotation rejected') })
           )}
           {openAction === 'revision' && (
-            <NotePanel label="Confirm Request Revision" loading={requestRevision.isPending} onConfirm={() => run('request-revision', requestRevision, (note ? { note } : undefined) as never, 'Revision requested')} />
+            notePanel({ label: "Confirm Request Revision", loading: requestRevision.isPending, onConfirm: () => run('request-revision', requestRevision, (note ? { note } : undefined) as never, 'Revision requested') })
           )}
         </div>
       )}
@@ -178,10 +175,10 @@ export function PniWorkflowActions({ quotationId, status, technicalUnit, onActio
             </div>
           )}
           {openAction === 'insurance-approve' && (
-            <NotePanel label="Confirm" loading={insuranceApprove.isPending} onConfirm={() => run('insurance-approve', insuranceApprove, (note ? { note } : undefined) as never, 'Marked as insurance approved')} />
+            notePanel({ label: "Confirm", loading: insuranceApprove.isPending, onConfirm: () => run('insurance-approve', insuranceApprove, (note ? { note } : undefined) as never, 'Marked as insurance approved') })
           )}
           {openAction === 'insurance-revision' && (
-            <NotePanel label="Confirm" loading={insuranceRevision.isPending} onConfirm={() => run('insurance-revision', insuranceRevision, (note ? { note } : undefined) as never, 'Marked as needing revision')} />
+            notePanel({ label: "Confirm", loading: insuranceRevision.isPending, onConfirm: () => run('insurance-revision', insuranceRevision, (note ? { note } : undefined) as never, 'Marked as needing revision') })
           )}
         </div>
       )}
