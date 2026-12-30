@@ -1,6 +1,6 @@
 // FILE: app/dashboard/admin/page.tsx
 import type { Metadata } from 'next'
-import { PageHeader } from '@/components/layout/PageHeader'
+import { RoleManagementClient } from '@/components/admin/RoleManagementClient'
 
 export const metadata: Metadata = { title: 'Administration' }
 
@@ -12,14 +12,5 @@ export default function AdminPage() {
     return <DemoAdminPage />
   }
 
-  return (
-    <div className="page-container">
-      <PageHeader
-        title="Administration"
-        description="User management, permissions, and system settings"
-        breadcrumbs={[{ label: 'Administration' }]}
-      />
-      <p className="text-sm text-[#9aa3ad]">Admin dashboard — implement per Stitch design</p>
-    </div>
-  )
+  return <RoleManagementClient />
 }
